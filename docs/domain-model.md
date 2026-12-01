@@ -2,7 +2,23 @@
 
 ## Scope
 
-Phase 2 adds pure Python domain packages under `backend/quickship`. The Ordering bounded context is the only implemented business context in this phase. Catalog, Inventory, Shipping execution, and Notification contain package boundaries only. Domain packages do not import Django, persistence frameworks, AWS SDKs, Redis, or HTTP clients.
+Phase 2 adds pure Python domain packages under `backend/quickship`; Phase 3 adds Ordering application handlers and ports. The Ordering bounded context is the only implemented business context. Catalog, Inventory, Shipping execution, and Notification contain package boundaries only. Domain and application packages do not import Django, persistence frameworks, AWS SDKs, Redis, or HTTP clients.
+
+## Domain and application layers
+
+The **domain layer** owns business concepts and invariants: value objects, entities, the Order aggregate, state transitions, domain events, and the shipping-fee policy. It has no knowledge of persistence, transport, or deployment.
+
+The **application layer** coordinates use cases. Immutable commands and queries carry input data; handlers load aggregates, call domain methods, stage changes through ports, and return IDs or explicit read DTOs. Application handlers translate domain-rule failures into `ApplicationRuleViolationError`; the original domain exception remains available as the cause.
+
+## Ports and dependency direction
+
+`OrderRepository`, `CatalogReader`, `UnitOfWork`, `EventCollector`, and `OrderReadRepository` are protocols. They describe capabilities the application needs, not concrete adapters. In-memory implementations exist only in application tests. Django repositories, HTTP clients, event publishers, and database read models are deferred.
+
+Dependencies point inward: handlers depend on Ordering domain types and application ports; domain code has no import of application code. Infrastructure will implement ports in a later phase. Query handlers consume persistence-neutral read records and map them to immutable `OrderReadDTO` values rather than returning aggregates.
+
+## Transaction boundary
+
+Each write handler executes inside `UnitOfWork`. The unit of work exposes the aggregate repository and event collector, then commits them together. Domain events are pulled from the aggregate and staged before commit. If the handler or commit fails, the unit of work rolls back both staged aggregate changes and events. This defines the application transaction contract; durable event storage and an outbox implementation are not included yet.
 
 ## Ordering aggregate
 
@@ -42,4 +58,4 @@ From the repository root:
 python -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests
 ```
 
-The dedicated pytest configuration disables pytest-django and does not configure a Django settings module. The architecture test scans all bounded-context domain packages for forbidden framework and I/O-client imports. Run the complete backend suite separately with `python -m pytest backend`.
+The domain and application pytest configurations each disable pytest-django and do not configure a Django settings module. Architecture tests enforce framework isolation and dependency direction. Run them with `python -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests` and `python -m pytest -c backend/pytest-application.ini backend/quickship/ordering/application/tests`. Run the complete backend suite separately with `python -m pytest backend`.

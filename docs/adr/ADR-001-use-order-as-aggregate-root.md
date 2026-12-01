@@ -19,6 +19,7 @@ An order contains mutable line membership and has a lifecycle that coordinates p
 - Order invariants are checked in one place and can be tested without Django or a database.
 - A submitted order's item set and subtotal cannot be changed through public aggregate operations.
 - Payment and inventory progress is represented by explicit state-transition methods.
+- Application handlers orchestrate the use cases through ports and a UnitOfWork; they do not contain persistence or transport code.
 - Persistence, transactions, event durability, and delivery semantics remain open for later phases.
 - The simple base-plus-per-unit shipping fee is an Ordering quote rule for this phase; carrier selection and shipment execution remain in Shipping.
 

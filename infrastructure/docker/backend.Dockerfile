@@ -12,6 +12,7 @@ RUN groupadd --system --gid 10001 quickship \
 COPY backend/pyproject.toml ./pyproject.toml
 COPY backend/README.md ./README.md
 COPY backend/manage.py ./manage.py
+COPY backend/pytest-application.ini ./pytest-application.ini
 COPY backend/pytest-domain.ini ./pytest-domain.ini
 COPY backend/quickship_config ./quickship_config
 COPY backend/quickship ./quickship

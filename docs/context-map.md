@@ -30,4 +30,6 @@ Only Ordering business rules are implemented. Other contexts are empty domain pa
 
 ## Dependency direction
 
-The implemented domain code has no dependency on Django, an ORM, cloud SDKs, Redis, or HTTP clients. Catalog, Inventory, Shipping, and Notification do not import Ordering or one another in this phase. Future cross-context communication should use explicit application contracts or integration events rather than sharing aggregate internals.
+Within Ordering, application handlers depend on the domain and on application-owned ports. Domain code does not import the application layer. The ports describe persistence, Catalog lookup, event staging, and read projections without binding to adapters. A UnitOfWork owns the write transaction, including event staging.
+
+The implemented domain and application code have no dependency on Django, an ORM, cloud SDKs, Redis, or HTTP clients. Catalog, Inventory, Shipping, and Notification do not import Ordering or one another in this phase. Future cross-context communication should use explicit application contracts or integration events rather than sharing aggregate internals.

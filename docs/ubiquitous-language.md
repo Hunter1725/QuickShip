@@ -19,6 +19,12 @@
 | **Cancelled** | A pre-confirmation order stopped with a required reason. |
 | **Domain event** | An immutable record of a meaningful aggregate transition, carrying event ID, aggregate ID, and UTC occurrence time. |
 | **Shipping fee** | An order-quote estimate calculated from a configured base fee and per-unit rate; it is not a carrier shipment quote. |
+| **Application handler** | A use-case coordinator that loads or creates aggregates, invokes domain behavior, and uses ports within a transaction boundary. |
+| **Command** | An immutable request to change application state, such as `SubmitOrderCommand`. |
+| **Query** | An immutable request for read data that does not mutate domain state. |
+| **Port** | An application-owned protocol for a capability supplied by an adapter, such as `OrderRepository` or `CatalogReader`. |
+| **Unit of Work** | The transaction boundary that commits repository changes and staged events together or rolls them back. |
+| **Read DTO** | An immutable application result mapped from a read projection; it does not expose an Order aggregate. |
 
 ## Order state names
 
