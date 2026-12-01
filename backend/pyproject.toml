@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "quickship-backend"
+version = "0.1.0"
+description = "Phase 1 backend foundation for the QuickShip learning project"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "Django>=5.0,<6.0",
+    "djangorestframework>=3.15,<4.0",
+    "django-environ>=0.11,<1.0",
+    "psycopg[binary]>=3.2,<4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0,<9.0",
+    "pytest-django>=4.8,<5.0",
+    "ruff>=0.6,<1.0",
+    "mypy>=1.10,<2.0",
+    "django-stubs[compatible-mypy]>=5.0,<6.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["quickship_config*", "shared*"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "quickship_config.settings.test"
+python_files = ["test_*.py", "*_test.py", "tests.py"]
+testpaths = ["shared"]
+addopts = "--strict-config --strict-markers"
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["mypy_django_plugin.main"]
+mypy_path = "$MYPY_CONFIG_FILE_DIR"
+warn_unused_configs = true
+warn_unused_ignores = true
+check_untyped_defs = true
+disallow_untyped_defs = true
+no_implicit_optional = true
+show_error_codes = true
+
+[tool.django-stubs]
+django_settings_module = "quickship_config.settings.test"
