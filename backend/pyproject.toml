@@ -26,18 +26,19 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["quickship_config*", "shared*"]
+include = ["quickship_config*", "quickship*", "shared*"]
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "quickship_config.settings.test"
 python_files = ["test_*.py", "*_test.py", "tests.py"]
-testpaths = ["shared"]
+testpaths = ["quickship", "shared"]
 addopts = "--strict-config --strict-markers"
 pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = ["build", "dist"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

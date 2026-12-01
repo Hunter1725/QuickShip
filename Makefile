@@ -1,7 +1,7 @@
 PYTHON ?= python
 COMPOSE_FILE := infrastructure/docker/docker-compose.yml
 
-.PHONY: install run test lint type-check migrate docker-up docker-down
+.PHONY: install run test test-domain lint type-check migrate docker-up docker-down
 
 install:
 	$(PYTHON) -m pip install -e "./backend[dev]"
@@ -12,12 +12,15 @@ run:
 test:
 	$(PYTHON) -m pytest backend
 
+test-domain:
+	$(PYTHON) -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests
+
 lint:
 	$(PYTHON) -m ruff check backend
 	$(PYTHON) -m ruff format --check backend
 
 type-check:
-	$(PYTHON) -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/shared backend/manage.py
+	$(PYTHON) -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/quickship backend/shared backend/manage.py
 
 migrate:
 	$(PYTHON) backend/manage.py migrate

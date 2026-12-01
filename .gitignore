@@ -18,6 +18,9 @@ backend/.env
 .ruff_cache/
 .coverage
 htmlcov/
+build/
+dist/
+*.egg-info/
 
 # Django local data
 backend/db.sqlite3

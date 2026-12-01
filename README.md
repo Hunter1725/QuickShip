@@ -1,6 +1,6 @@
 # QuickShip
 
-QuickShip is a phased learning project for a resilient order fulfillment platform. This repository currently contains **Phase 1 only**: a Django backend foundation, local PostgreSQL development setup, health endpoints, and code-quality tooling. It has no order or other business-domain implementation.
+QuickShip is a phased learning project for a resilient order fulfillment platform. This repository contains Phase 1's Django backend foundation and Phase 2's pure Python Ordering domain. Other business contexts and infrastructure integrations remain deferred.
 
 ## Prerequisites
 
@@ -77,9 +77,10 @@ From the repository root, these commands work after installing the development d
 
 ```sh
 python -m pytest backend
+python -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests
 python -m ruff check backend
 python -m ruff format --check backend
-python -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/shared backend/manage.py
+python -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/quickship backend/shared backend/manage.py
 ```
 
 The Makefile exposes the complete command set below. On systems with GNU Make, run `make <target>` from the repository root. PowerShell alternatives are provided in the command reference table.
@@ -89,8 +90,9 @@ The Makefile exposes the complete command set below. On systems with GNU Make, r
 | `install` | `python -m pip install -e "./backend[dev]"` |
 | `run` | `python backend/manage.py runserver` |
 | `test` | `python -m pytest backend` |
+| `test-domain` | `python -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests` |
 | `lint` | `python -m ruff check backend` then `python -m ruff format --check backend` |
-| `type-check` | `python -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/shared backend/manage.py` |
+| `type-check` | `python -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/quickship backend/shared backend/manage.py` |
 | `migrate` | `python backend/manage.py migrate` |
 | `docker-up` | `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up --build` |
 | `docker-down` | `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down` |
@@ -114,6 +116,13 @@ Expected results: Django's check reports no issues and both endpoints return 200
 - **PowerShell blocks virtual environment activation**: Use `py -3.12 -m venv .venv` and invoke `\.venv\Scripts\python.exe` directly, or adjust the execution policy for the current user according to your environment policy.
 - **`python` is not Python 3.12**: Check `python --version` (or `py -3.12 --version` on Windows), then create the environment with the explicit Python 3.12 interpreter.
 
-## Phase 1 scope
+## Domain documentation
 
-This phase includes split Django settings (`base`, `local`, and `test`), environment-based configuration, a minimal liveness and database-readiness endpoint, PostgreSQL 16 Compose configuration, pytest tests, Ruff, and mypy with django-stubs. Payments, orders, inventory, shipping, events, Redis, cloud infrastructure, frontend, CI/CD, and Kubernetes are deferred to later phases.
+- [Domain model](docs/domain-model.md)
+- [Ubiquitous language](docs/ubiquitous-language.md)
+- [Context map](docs/context-map.md)
+- [ADR-001: Order as aggregate root](docs/adr/ADR-001-use-order-as-aggregate-root.md)
+
+## Current implementation scope
+
+Phase 1 provides split Django settings (`base`, `local`, and `test`), environment-based configuration, liveness and database-readiness endpoints, PostgreSQL 16 Compose configuration, pytest, Ruff, and mypy with django-stubs. Phase 2 adds the Ordering aggregate and pure domain tests. Catalog, Inventory, Shipping execution, Notification, Payment, persistence, event delivery, Redis, cloud infrastructure, frontend, CI/CD, and Kubernetes are deferred.

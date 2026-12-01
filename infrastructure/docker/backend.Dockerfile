@@ -12,7 +12,9 @@ RUN groupadd --system --gid 10001 quickship \
 COPY backend/pyproject.toml ./pyproject.toml
 COPY backend/README.md ./README.md
 COPY backend/manage.py ./manage.py
+COPY backend/pytest-domain.ini ./pytest-domain.ini
 COPY backend/quickship_config ./quickship_config
+COPY backend/quickship ./quickship
 COPY backend/shared ./shared
 
 RUN python -m pip install --upgrade pip \
