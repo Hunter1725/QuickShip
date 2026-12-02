@@ -3,8 +3,10 @@ name: quickship
 services:
   db:
     image: postgres:16
-    env_file:
-      - ../../backend/.env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-quickship}
+      POSTGRES_USER: ${POSTGRES_USER:-quickship}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quickship-local}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:

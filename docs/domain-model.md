@@ -12,13 +12,13 @@ The **application layer** coordinates use cases. Immutable commands and queries 
 
 ## Ports and dependency direction
 
-`OrderRepository`, `CatalogReader`, `UnitOfWork`, `EventCollector`, and `OrderReadRepository` are protocols. They describe capabilities the application needs, not concrete adapters. In-memory implementations exist only in application tests. Django repositories, HTTP clients, event publishers, and database read models are deferred.
+`OrderRepository`, `CatalogReader`, `UnitOfWork`, `EventCollector`, and `OrderReadRepository` are protocols. They describe capabilities the application needs, not concrete adapters. In-memory implementations exist only in application tests. Phase 4 implements the persistence-related ports with Django and PostgreSQL adapters.
 
-Dependencies point inward: handlers depend on Ordering domain types and application ports; domain code has no import of application code. Infrastructure will implement ports in a later phase. Query handlers consume persistence-neutral read records and map them to immutable `OrderReadDTO` values rather than returning aggregates.
+Dependencies point inward: handlers depend on Ordering domain types and application ports; domain code has no import of application code. Infrastructure implements repository, read repository, UnitOfWork, and event-collector ports outside the domain and application packages. Query handlers consume persistence-neutral read records and map them to immutable `OrderReadDTO` values rather than returning aggregates.
 
 ## Transaction boundary
 
-Each write handler executes inside `UnitOfWork`. The unit of work exposes the aggregate repository and event collector, then commits them together. Domain events are pulled from the aggregate and staged before commit. If the handler or commit fails, the unit of work rolls back both staged aggregate changes and events. This defines the application transaction contract; durable event storage and an outbox implementation are not included yet.
+Each write handler executes inside `UnitOfWork`. The PostgreSQL implementation uses `transaction.atomic()` and exposes repositories scoped to that transaction. Domain events are pulled from the aggregate and inserted into `outbox_messages` before commit. If aggregate persistence or outbox staging fails, the order and event rows roll back together. The outbox is durable storage only in this phase; publication, retry scheduling, and dead-letter handling are deferred.
 
 ## Ordering aggregate
 
@@ -44,7 +44,7 @@ Items can only change while the order is DRAFT. Empty orders cannot be submitted
 
 The aggregate records immutable `OrderSubmitted`, `OrderConfirmed`, and `OrderCancelled` events. Each event has a UUID `event_id`, the aggregate UUID as `aggregate_id`, and a timezone-aware UTC `occurred_at`. `domain_events` exposes a tuple snapshot; `pull_domain_events()` returns and clears the in-memory queue.
 
-Events are not persisted in this phase. The in-memory queue is a domain behavior only and does not provide durable delivery. Persistence and a transactional outbox belong to later phases.
+The domain event queue remains an in-memory aggregate behavior. During an application command, the event collector serializes supported events into the transactional outbox in the same PostgreSQL transaction as the Order. This prevents a committed order write from losing its event record. It does not provide exactly-once delivery, and no external event publication occurs yet.
 
 ## Shipping fee policy
 

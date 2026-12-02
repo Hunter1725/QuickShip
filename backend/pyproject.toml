@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "quickship-backend"
 version = "0.1.0"
-description = "Phase 1 backend foundation for the QuickShip learning project"
+description = "QuickShip backend foundation and Ordering persistence"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [

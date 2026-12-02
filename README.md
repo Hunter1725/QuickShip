@@ -1,10 +1,11 @@
 # QuickShip
 
-QuickShip is a phased learning project for a resilient order fulfillment platform. This repository contains Phase 1's Django backend foundation, Phase 2's pure Python Ordering domain, and Phase 3's Ordering application layer and ports. Concrete infrastructure adapters remain deferred.
+QuickShip is a phased learning project for a resilient order fulfillment platform. This repository contains the Django backend foundation, the pure Python Ordering domain and application layer, and Phase 4's PostgreSQL repositories and transactional outbox. Payment, inventory, shipment execution, event publication, and deployment infrastructure remain deferred.
 
 ## Prerequisites
 
 - Python 3.12
+- PostgreSQL 16 (for host-based startup and integration tests)
 - Docker Engine with Docker Compose v2 (for the container workflow)
 - `make` (optional; the same commands are provided for PowerShell)
 
@@ -55,6 +56,8 @@ The health endpoints are:
 - `GET http://127.0.0.1:8000/health/live` — confirms the application process responds.
 - `GET http://127.0.0.1:8000/health/ready` — runs `SELECT 1` against the configured database and returns 503 if the database is unavailable.
 
+The migrations create the `orders`, `order_items`, and `outbox_messages` tables. The PostgreSQL UnitOfWork writes an aggregate and its outbox events in the same transaction.
+
 ## Docker startup
 
 The backend container applies Django migrations on startup and runs the development server as a non-root user. PostgreSQL 16 must pass its `pg_isready` health check before the backend starts.
@@ -79,12 +82,15 @@ From the repository root, these commands work after installing the development d
 python -m pytest backend
 python -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests
 python -m pytest -c backend/pytest-application.ini backend/quickship/ordering/application/tests
+python -m pytest -c backend/pytest-postgres.ini backend/quickship/ordering/infrastructure/tests
 python -m ruff check backend
 python -m ruff format --check backend
 python -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/quickship backend/shared backend/manage.py
 ```
 
-The Makefile exposes the complete command set below. On systems with GNU Make, run `make <target>` from the repository root. PowerShell alternatives are provided in the command reference table.
+The standard `pytest backend` run uses isolated test settings and excludes the PostgreSQL integration filename pattern. PostgreSQL integration tests use `pytest-postgres.ini`; they require a PostgreSQL database user allowed to create a test database. The Compose test target runs them inside the Docker network.
+
+The Makefile exposes the command set below. On systems with GNU Make, run `make <target>` from the repository root. The listed commands also work in Windows PowerShell after environment setup.
 
 | Target | Linux/macOS and Windows PowerShell |
 | --- | --- |
@@ -93,11 +99,13 @@ The Makefile exposes the complete command set below. On systems with GNU Make, r
 | `test` | `python -m pytest backend` |
 | `test-domain` | `python -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests` |
 | `test-application` | `python -m pytest -c backend/pytest-application.ini backend/quickship/ordering/application/tests` |
+| `test-postgres` | `python -m pytest -c backend/pytest-postgres.ini backend/quickship/ordering/infrastructure/tests` (requires local PostgreSQL) |
 | `lint` | `python -m ruff check backend` then `python -m ruff format --check backend` |
 | `type-check` | `python -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/quickship backend/shared backend/manage.py` |
 | `migrate` | `python backend/manage.py migrate` |
 | `docker-up` | `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up --build` |
 | `docker-down` | `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down` |
+| `docker-test-postgres` | `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml run --rm backend python -m pytest -c pytest-postgres.ini quickship/ordering/infrastructure/tests` |
 
 To verify the Compose database integration, start the stack:
 
@@ -110,6 +118,14 @@ curl --fail http://127.0.0.1:8000/health/ready
 
 Expected results: Django's check reports no issues and both endpoints return 200. The pytest suite verifies that readiness returns 503 when the database connection fails. In Windows PowerShell, use the same Docker and Django commands. Replace each `curl --fail URL` with `(Invoke-WebRequest -Uri URL -Method Get).StatusCode`.
 
+Run PostgreSQL integration tests in the Compose network without publishing the database port:
+
+```sh
+docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml run --rm backend python -m pytest -c pytest-postgres.ini quickship/ordering/infrastructure/tests
+```
+
+Compose starts PostgreSQL if needed and waits for its health check. Django creates a temporary test database, runs the persistence tests, then removes the one-off backend container. This command works the same in PowerShell.
+
 ## Troubleshooting
 
 - **`could not connect to server`**: Ensure PostgreSQL is running, the host and port in `DATABASE_URL` are correct, and credentials match. For Compose, check `docker compose -f infrastructure/docker/docker-compose.yml ps` and the database logs.
@@ -117,6 +133,8 @@ Expected results: Django's check reports no issues and both endpoints return 200
 - **The backend container exits during startup**: Inspect `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml logs backend db`. The backend waits for PostgreSQL health and applies migrations before serving requests.
 - **PowerShell blocks virtual environment activation**: Use `py -3.12 -m venv .venv` and invoke `\.venv\Scripts\python.exe` directly, or adjust the execution policy for the current user according to your environment policy.
 - **`python` is not Python 3.12**: Check `python --version` (or `py -3.12 --version` on Windows), then create the environment with the explicit Python 3.12 interpreter.
+- **PostgreSQL tests cannot create a test database**: Ensure the configured user has `CREATEDB` permission. The local Compose `POSTGRES_USER` has that permission.
+- **Host PostgreSQL tests cannot connect to Compose**: Compose keeps PostgreSQL on its private network. Run `make docker-test-postgres` or the equivalent Compose `run` command.
 
 ## Domain documentation
 
@@ -124,7 +142,11 @@ Expected results: Django's check reports no issues and both endpoints return 200
 - [Ubiquitous language](docs/ubiquitous-language.md)
 - [Context map](docs/context-map.md)
 - [ADR-001: Order as aggregate root](docs/adr/ADR-001-use-order-as-aggregate-root.md)
+- [Database design](docs/database-design.md)
+- [ADR-002: Transactional outbox](docs/adr/ADR-002-transactional-outbox.md)
 
 ## Current implementation scope
 
-Phase 1 provides split Django settings (`base`, `local`, and `test`), environment-based configuration, liveness and database-readiness endpoints, PostgreSQL 16 Compose configuration, pytest, Ruff, and mypy with django-stubs. Phase 2 adds the Ordering aggregate and pure domain tests. Phase 3 adds Ordering application handlers, immutable commands and queries, ports, explicit read DTOs, and in-memory tests. Concrete repositories, HTTP endpoints, event delivery, Payment, Redis, cloud infrastructure, frontend, CI/CD, and Kubernetes are deferred.
+Phase 1 provides split Django settings (`base`, `local`, and `test`), environment-based configuration, liveness and database-readiness endpoints, PostgreSQL 16 Compose configuration, pytest, Ruff, and mypy with django-stubs. Phase 2 adds the Ordering aggregate and pure domain tests. Phase 3 adds Ordering application handlers, immutable commands and queries, ports, explicit read DTOs, and in-memory tests. REST endpoints, outbox publication, Payment, Redis, cloud infrastructure, frontend, CI/CD, and Kubernetes are deferred.
+
+Phase 4 adds relational Django persistence for Orders and items, PostgreSQL optimistic locking, a PostgreSQL UnitOfWork, and atomic outbox storage with PostgreSQL-only integration tests. No event publisher, retry worker, or dead-letter queue is included yet.

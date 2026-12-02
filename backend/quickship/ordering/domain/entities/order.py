@@ -95,6 +95,51 @@ class Order:
             currency=currency,
         )
 
+    @classmethod
+    def reconstitute(
+        cls,
+        *,
+        order_id: UUID,
+        customer_id: UUID,
+        order_number: OrderNumber,
+        shipping_address: Address,
+        currency: str,
+        status: OrderStatus,
+        items: tuple[OrderItem, ...],
+    ) -> Order:
+        """Rebuild a persisted aggregate without invoking creation side effects."""
+        if not isinstance(order_id, UUID) or not isinstance(customer_id, UUID):
+            raise TypeError("Order and customer identifiers must be UUIDs")
+        if not isinstance(order_number, OrderNumber):
+            raise TypeError("order_number must be an OrderNumber")
+        if not isinstance(shipping_address, Address):
+            raise TypeError("shipping_address must be an Address")
+        if not isinstance(status, OrderStatus):
+            raise TypeError("status must be an OrderStatus")
+
+        order = cls(
+            identity=_OrderIdentity(
+                id=order_id,
+                customer_id=customer_id,
+                order_number=order_number,
+            ),
+            shipping_address=shipping_address,
+            currency=currency,
+        )
+        order._status = status
+        for item in items:
+            if not isinstance(item, OrderItem):
+                raise TypeError("items must contain OrderItem instances")
+            if item.unit_price.currency != order.currency:
+                raise CurrencyMismatchError("Persisted order item currency does not match order")
+            if item.product_id in order._items:
+                raise OrderItemConflictError("Persisted order contains duplicate product lines")
+            order._items[item.product_id] = item
+
+        if status not in (OrderStatus.DRAFT, OrderStatus.CANCELLED) and not order._items:
+            raise EmptyOrderError("A non-draft active order must contain at least one item")
+        return order
+
     @property
     def id(self) -> UUID:
         """The aggregate identifier used by domain events."""

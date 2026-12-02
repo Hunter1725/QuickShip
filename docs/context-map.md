@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
     Catalog[Catalog context]
-    Ordering[Ordering context<br/>implemented in Phase 2]
+    Ordering[Ordering context<br/>domain, application, and persistence]
     Inventory[Inventory context]
     Payment[Payment context]
     Shipping[Shipping context]
@@ -18,7 +18,7 @@ flowchart LR
     Ordering -. confirmed or cancelled outcome .-> Notification
 ```
 
-Only Ordering business rules are implemented. Other contexts are empty domain package boundaries. The arrows describe expected business information flow, not code-level integrations, APIs, event consumers, or deployment topology.
+Only Ordering business rules and PostgreSQL persistence are implemented. Other contexts are package boundaries. The arrows describe expected business information flow, not code-level integrations, APIs, event consumers, or deployment topology.
 
 ## Relationship notes
 
@@ -30,6 +30,8 @@ Only Ordering business rules are implemented. Other contexts are empty domain pa
 
 ## Dependency direction
 
-Within Ordering, application handlers depend on the domain and on application-owned ports. Domain code does not import the application layer. The ports describe persistence, Catalog lookup, event staging, and read projections without binding to adapters. A UnitOfWork owns the write transaction, including event staging.
+The Ordering-to-Notification domain events are persisted in the PostgreSQL outbox as part of the Order transaction. External publication and notification consumers have not been implemented.
+
+Within Ordering, application handlers depend on the domain and on application-owned ports. Domain code does not import the application layer. The ports describe persistence, Catalog lookup, event staging, and read projections without binding to adapters. Django repositories implement these ports outside the domain and application packages. A PostgreSQL UnitOfWork owns the write transaction, including outbox staging.
 
 The implemented domain and application code have no dependency on Django, an ORM, cloud SDKs, Redis, or HTTP clients. Catalog, Inventory, Shipping, and Notification do not import Ordering or one another in this phase. Future cross-context communication should use explicit application contracts or integration events rather than sharing aggregate internals.
