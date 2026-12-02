@@ -1,0 +1,88 @@
+# QuickShip Ordering API
+
+## Scope
+
+The versioned API is served below `/api/v1`. Views validate transport input with DRF serializers and call the Ordering application handlers. Reads use the application `GetOrderHandler`. The presentation package does not query Django ORM models directly.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| `POST` | `/api/v1/orders` | Create a draft order; returns `201 Created` and `Location`. |
+| `POST` | `/api/v1/orders/{order_id}/items` | Add a Catalog product snapshot; returns the updated order. |
+| `DELETE` | `/api/v1/orders/{order_id}/items/{item_id}` | Remove the matching line; returns the updated order. |
+| `POST` | `/api/v1/orders/{order_id}/submit` | Submit the order; returns `202 Accepted` and `Location`. |
+| `POST` | `/api/v1/orders/{order_id}/cancel` | Cancel with a reason; returns `202 Accepted` and `Location`. |
+| `GET` | `/api/v1/orders/{order_id}` | Return an explicit order read representation. |
+
+Identifiers in paths and bodies are UUIDs. Money is represented as `{ "amount": "19.99", "currency": "USD" }`; the amount is a JSON string so decimal precision is retained.
+
+## Development access and Catalog snapshots
+
+Local settings allow anonymous API calls only when `DJANGO_DEBUG=true` and `QUICKSHIP_DEVELOPMENT_ANONYMOUS_API=true`. Enabling that flag while debug is false prevents Django from starting. `base` settings require an authenticated user, and the authentication/authorization contract will be completed in the security phase. Do not expose this development mode in a production environment.
+
+The Ordering application requires a `CatalogReader` for the add-item use case. Until the Catalog context is implemented, local settings can provide a static development snapshot through `QUICKSHIP_DEVELOPMENT_CATALOG`. The example `.env.example` contains one sample product. The API accepts only product ID and quantity; it does not accept a client-supplied name or price. This lookup is development-only and is not a Catalog service implementation.
+
+If `backend/.env` was created before Phase 5, copy the `QUICKSHIP_DEVELOPMENT_ANONYMOUS_API` and `QUICKSHIP_DEVELOPMENT_CATALOG` entries from `.env.example` into it to enable the documented sample-product workflow.
+
+## Problem Details errors
+
+Errors use `application/problem+json` with `type`, `title`, `status`, `detail`, `instance`, and `correlation_id`. Serializer validation failures also include an `errors` extension keyed by field. The response always carries `X-Correlation-ID`; a valid incoming ID is propagated and an ID is generated when missing or malformed.
+
+| Status | Use |
+| --- | --- |
+| `400` | Invalid request payload or business input. |
+| `401` | Authentication required when an authentication backend is enabled. |
+| `403` | Authenticated caller is not authorized when authorization is enabled. |
+| `404` | Order, product snapshot, item, or API route was not found. |
+| `409` | Current order state prevents the requested operation or optimistic locking detects a concurrent update. |
+| `500` | Unexpected error; internal details are logged and not returned. |
+
+## Curl examples
+
+Start the local Docker stack first. For Linux/macOS, set a shell variable for the API root:
+
+```sh
+API=http://127.0.0.1:8000/api/v1
+curl -i -X POST "$API/orders" -H 'Content-Type: application/json' -H 'X-Correlation-ID: quickship-demo-1' -d '{"customer_id":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee","currency":"USD","shipping_address":{"recipient_name":"Mina Nguyen","line1":"12 Tran Hung Dao","city":"Da Nang","postal_code":"550000","country_code":"VN"}}'
+```
+
+In PowerShell:
+
+```powershell
+$Api = "http://127.0.0.1:8000/api/v1"
+$OrderBody = @{
+    customer_id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+    currency = "USD"
+    shipping_address = @{
+        recipient_name = "Mina Nguyen"
+        line1 = "12 Tran Hung Dao"
+        city = "Da Nang"
+        postal_code = "550000"
+        country_code = "VN"
+    }
+} | ConvertTo-Json -Depth 5
+Invoke-RestMethod -Method Post -Uri "$Api/orders" -ContentType "application/json" -Body $OrderBody
+```
+
+The response contains `order_id`; use that value as `$OrderId` below (or `ORDER_ID` in a POSIX shell). The example product UUID is configured in `.env.example`.
+
+```sh
+curl -i -X POST "$API/orders/$ORDER_ID/items" -H 'Content-Type: application/json' -d '{"product_id":"00000000-0000-0000-0000-000000000001","quantity":2}'
+curl -i "$API/orders/$ORDER_ID"
+curl -i -X DELETE "$API/orders/$ORDER_ID/items/$ITEM_ID"
+curl -i -X POST "$API/orders/$ORDER_ID/submit"
+curl -i -X POST "$API/orders/$ORDER_ID/cancel" -H 'Content-Type: application/json' -d '{"reason":"Customer changed their mind"}'
+```
+
+For PowerShell, use the same endpoints with `Invoke-RestMethod`; pass JSON bodies through `ConvertTo-Json` as shown for order creation. Submit and cancel return `202` and a `Location` header for the order resource.
+
+## OpenAPI and Swagger UI
+
+With the Docker stack running, open [Swagger UI](http://127.0.0.1:8000/api/v1/docs) or fetch the live OpenAPI document from `http://127.0.0.1:8000/api/v1/schema`. Swagger UI assets are packaged locally by `drf-spectacular-sidecar`.
+
+Regenerate the committed YAML schema from the repository root:
+
+```sh
+make docker-openapi
+```
+
+On a host with the backend development environment installed, use `make openapi`. These Make targets work on Windows where GNU Make is installed. The generated contract is [openapi.yaml](openapi.yaml).

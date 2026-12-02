@@ -1,0 +1,177 @@
+"""REST endpoints that delegate state changes and queries to application handlers."""
+
+from uuid import UUID
+
+from django.urls import reverse
+from drf_spectacular.utils import extend_schema
+from rest_framework.exceptions import NotFound
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from quickship.ordering.application.commands.add_order_item import AddOrderItemCommand
+from quickship.ordering.application.commands.cancel_order import CancelOrderCommand
+from quickship.ordering.application.commands.create_order import CreateOrderCommand
+from quickship.ordering.application.commands.remove_order_item import RemoveOrderItemCommand
+from quickship.ordering.application.commands.submit_order import SubmitOrderCommand
+from quickship.ordering.application.dto.address_input import AddressInput
+from quickship.ordering.application.dto.order_read_dto import OrderReadDTO
+from quickship.ordering.application.handlers.add_order_item import AddOrderItemHandler
+from quickship.ordering.application.handlers.cancel_order import CancelOrderHandler
+from quickship.ordering.application.handlers.create_order import CreateOrderHandler
+from quickship.ordering.application.handlers.get_order import GetOrderHandler
+from quickship.ordering.application.handlers.remove_order_item import RemoveOrderItemHandler
+from quickship.ordering.application.handlers.submit_order import SubmitOrderHandler
+from quickship.ordering.application.queries.get_order import GetOrderQuery
+from quickship.ordering.infrastructure.adapters.order_read_repository import (
+    DjangoOrderReadRepository,
+)
+from quickship.ordering.infrastructure.adapters.unit_of_work import PostgresUnitOfWork
+
+from .catalog import DevelopmentCatalogReader
+from .serializers import (
+    AddOrderItemRequestSerializer,
+    CancelOrderRequestSerializer,
+    CreateOrderRequestSerializer,
+    CreateOrderResponseSerializer,
+    OrderResponseSerializer,
+    ProblemDetailsSerializer,
+)
+
+_ERROR_RESPONSES = {
+    400: ProblemDetailsSerializer,
+    401: ProblemDetailsSerializer,
+    403: ProblemDetailsSerializer,
+    404: ProblemDetailsSerializer,
+    409: ProblemDetailsSerializer,
+    500: ProblemDetailsSerializer,
+}
+
+
+def _read_order(order_id: UUID) -> OrderReadDTO:
+    return GetOrderHandler(DjangoOrderReadRepository()).handle(GetOrderQuery(order_id))
+
+
+def _order_location(request: Request, order_id: UUID) -> str:
+    path = reverse("ordering-order-detail", kwargs={"order_id": order_id})
+    return request.build_absolute_uri(path)
+
+
+class OrderCollectionView(APIView):
+    """Create a draft order from customer and address snapshots."""
+
+    @extend_schema(
+        request=CreateOrderRequestSerializer,
+        responses={201: CreateOrderResponseSerializer, **_ERROR_RESPONSES},
+        tags=["orders"],
+    )
+    def post(self, request: Request) -> Response:
+        serializer = CreateOrderRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        address = AddressInput(**data["shipping_address"])
+        order_id = CreateOrderHandler(PostgresUnitOfWork()).handle(
+            CreateOrderCommand(
+                customer_id=data["customer_id"],
+                shipping_address=address,
+                currency=data["currency"],
+            )
+        )
+        location = _order_location(request, order_id)
+        return Response(
+            {"order_id": order_id, "status": "DRAFT"},
+            status=201,
+            headers={"Location": location},
+        )
+
+
+class OrderItemsView(APIView):
+    """Add a product from the configured Catalog snapshot reader."""
+
+    @extend_schema(
+        request=AddOrderItemRequestSerializer,
+        responses={200: OrderResponseSerializer, **_ERROR_RESPONSES},
+        tags=["orders"],
+    )
+    def post(self, request: Request, order_id: UUID) -> Response:
+        serializer = AddOrderItemRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        AddOrderItemHandler(
+            PostgresUnitOfWork(),
+            DevelopmentCatalogReader.from_settings(),
+        ).handle(
+            AddOrderItemCommand(
+                order_id=order_id,
+                product_id=data["product_id"],
+                quantity=data["quantity"],
+            )
+        )
+        return Response(OrderResponseSerializer(_read_order(order_id)).data, status=200)
+
+
+class OrderItemDetailView(APIView):
+    """Remove an order line selected by its stable item UUID."""
+
+    @extend_schema(
+        responses={200: OrderResponseSerializer, **_ERROR_RESPONSES},
+        tags=["orders"],
+    )
+    def delete(self, request: Request, order_id: UUID, item_id: UUID) -> Response:
+        order = _read_order(order_id)
+        item = next((entry for entry in order.items if entry.item_id == item_id), None)
+        if item is None:
+            raise NotFound("The order item was not found.")
+        RemoveOrderItemHandler(PostgresUnitOfWork()).handle(
+            RemoveOrderItemCommand(order_id=order_id, product_id=item.product_id)
+        )
+        return Response(OrderResponseSerializer(_read_order(order_id)).data, status=200)
+
+
+class SubmitOrderView(APIView):
+    """Submit an order and return 202 with the resource Location."""
+
+    @extend_schema(
+        request=None,
+        responses={202: OrderResponseSerializer, **_ERROR_RESPONSES},
+        tags=["orders"],
+    )
+    def post(self, request: Request, order_id: UUID) -> Response:
+        SubmitOrderHandler(PostgresUnitOfWork()).handle(SubmitOrderCommand(order_id))
+        return Response(
+            OrderResponseSerializer(_read_order(order_id)).data,
+            status=202,
+            headers={"Location": _order_location(request, order_id)},
+        )
+
+
+class CancelOrderView(APIView):
+    """Cancel an order with a domain-validated reason."""
+
+    @extend_schema(
+        request=CancelOrderRequestSerializer,
+        responses={202: OrderResponseSerializer, **_ERROR_RESPONSES},
+        tags=["orders"],
+    )
+    def post(self, request: Request, order_id: UUID) -> Response:
+        serializer = CancelOrderRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        CancelOrderHandler(PostgresUnitOfWork()).handle(
+            CancelOrderCommand(order_id, serializer.validated_data["reason"])
+        )
+        return Response(
+            OrderResponseSerializer(_read_order(order_id)).data,
+            status=202,
+            headers={"Location": _order_location(request, order_id)},
+        )
+
+
+class OrderDetailView(APIView):
+    """Return an explicit read DTO without exposing persistence records."""
+
+    @extend_schema(
+        responses={200: OrderResponseSerializer, **_ERROR_RESPONSES},
+        tags=["orders"],
+    )
+    def get(self, request: Request, order_id: UUID) -> Response:
+        return Response(OrderResponseSerializer(_read_order(order_id)).data)

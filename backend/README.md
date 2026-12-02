@@ -1,5 +1,5 @@
 # QuickShip backend
 
-This directory contains the Phase 1 Django backend foundation and Phase 2 pure Python domain packages. See the [repository README](../README.md) for prerequisites, environment setup, local and Docker startup, validation commands, and troubleshooting.
+This directory contains the QuickShip Django backend, Ordering domain/application/infrastructure layers, and REST API. See the [repository README](../README.md) for setup, startup, validation commands, and troubleshooting.
 
-The development server uses `quickship_config.settings.local` by default. Phase 1 tests use `quickship_config.settings.test` and SQLite. The Ordering domain and application suites each have a pytest configuration that disables pytest-django and runs without Django settings or a database. From the repository root, run the domain suite with `python -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests` and the application suite with `python -m pytest -c backend/pytest-application.ini backend/quickship/ordering/application/tests`.
+The development server uses `quickship_config.settings.local` by default. Fast backend tests use `quickship_config.settings.test` and SQLite; the domain and application suites run without Django initialization. PostgreSQL persistence and API integration tests use `quickship_config.settings.postgres_test` and `backend/pytest-postgres.ini`; they require PostgreSQL and a user allowed to create a temporary test database. Anonymous API access and the settings-backed sample product reader are development-only.

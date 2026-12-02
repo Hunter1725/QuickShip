@@ -1,6 +1,6 @@
 # QuickShip
 
-QuickShip is a phased learning project for a resilient order fulfillment platform. This repository contains the Django backend foundation, the pure Python Ordering domain and application layer, and Phase 4's PostgreSQL repositories and transactional outbox. Payment, inventory, shipment execution, event publication, and deployment infrastructure remain deferred.
+QuickShip is a phased learning project for a resilient order fulfillment platform. This repository contains the Django backend foundation, the pure Python Ordering domain and application layer, Phase 4's PostgreSQL persistence and transactional outbox, and Phase 5's versioned Ordering API. Payment, inventory, shipment execution, event publication, and deployment infrastructure remain deferred.
 
 ## Prerequisites
 
@@ -82,7 +82,7 @@ From the repository root, these commands work after installing the development d
 python -m pytest backend
 python -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests
 python -m pytest -c backend/pytest-application.ini backend/quickship/ordering/application/tests
-python -m pytest -c backend/pytest-postgres.ini backend/quickship/ordering/infrastructure/tests
+python -m pytest -c backend/pytest-postgres.ini
 python -m ruff check backend
 python -m ruff format --check backend
 python -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/quickship backend/shared backend/manage.py
@@ -99,13 +99,15 @@ The Makefile exposes the command set below. On systems with GNU Make, run `make 
 | `test` | `python -m pytest backend` |
 | `test-domain` | `python -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests` |
 | `test-application` | `python -m pytest -c backend/pytest-application.ini backend/quickship/ordering/application/tests` |
-| `test-postgres` | `python -m pytest -c backend/pytest-postgres.ini backend/quickship/ordering/infrastructure/tests` (requires local PostgreSQL) |
+| `test-postgres` | `python -m pytest -c backend/pytest-postgres.ini` (requires local PostgreSQL) |
 | `lint` | `python -m ruff check backend` then `python -m ruff format --check backend` |
 | `type-check` | `python -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/quickship backend/shared backend/manage.py` |
 | `migrate` | `python backend/manage.py migrate` |
+| `openapi` | `python backend/manage.py spectacular --file docs/api/openapi.yaml --validate` |
 | `docker-up` | `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up --build` |
 | `docker-down` | `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down` |
-| `docker-test-postgres` | `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml run --rm backend python -m pytest -c pytest-postgres.ini quickship/ordering/infrastructure/tests` |
+| `docker-test-postgres` | `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml run --rm backend python -m pytest -c pytest-postgres.ini` |
+| `docker-openapi` | Generate the schema from a running backend and copy it to `docs/api/openapi.yaml` |
 
 To verify the Compose database integration, start the stack:
 
@@ -121,7 +123,7 @@ Expected results: Django's check reports no issues and both endpoints return 200
 Run PostgreSQL integration tests in the Compose network without publishing the database port:
 
 ```sh
-docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml run --rm backend python -m pytest -c pytest-postgres.ini quickship/ordering/infrastructure/tests
+docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml run --rm backend python -m pytest -c pytest-postgres.ini
 ```
 
 Compose starts PostgreSQL if needed and waits for its health check. Django creates a temporary test database, runs the persistence tests, then removes the one-off backend container. This command works the same in PowerShell.
@@ -144,9 +146,12 @@ Compose starts PostgreSQL if needed and waits for its health check. Django creat
 - [ADR-001: Order as aggregate root](docs/adr/ADR-001-use-order-as-aggregate-root.md)
 - [Database design](docs/database-design.md)
 - [ADR-002: Transactional outbox](docs/adr/ADR-002-transactional-outbox.md)
+- [Ordering API](docs/api/ordering-api.md)
 
 ## Current implementation scope
 
 Phase 1 provides split Django settings (`base`, `local`, and `test`), environment-based configuration, liveness and database-readiness endpoints, PostgreSQL 16 Compose configuration, pytest, Ruff, and mypy with django-stubs. Phase 2 adds the Ordering aggregate and pure domain tests. Phase 3 adds Ordering application handlers, immutable commands and queries, ports, explicit read DTOs, and in-memory tests. REST endpoints, outbox publication, Payment, Redis, cloud infrastructure, frontend, CI/CD, and Kubernetes are deferred.
 
 Phase 4 adds relational Django persistence for Orders and items, PostgreSQL optimistic locking, a PostgreSQL UnitOfWork, and atomic outbox storage with PostgreSQL-only integration tests. No event publisher, retry worker, or dead-letter queue is included yet.
+
+Phase 5 adds the REST API, Problem Details errors, correlation IDs, and OpenAPI with Swagger UI. Development anonymous access is guarded by debug settings; production authentication and authorization are deferred to the security phase.
