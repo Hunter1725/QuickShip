@@ -1,6 +1,6 @@
 # QuickShip
 
-QuickShip is a phased learning project for a resilient order fulfillment platform. This repository contains the Django backend foundation, the pure Python Ordering domain and application layer, Phase 4's PostgreSQL persistence and transactional outbox, and Phase 5's versioned Ordering API. Payment, inventory, shipment execution, event publication, and deployment infrastructure remain deferred.
+QuickShip is a phased learning project for a resilient order fulfillment platform. The repository contains an Ordering Django API and an independently deployable Payment FastAPI service, each with its own PostgreSQL database. Inventory, shipping execution, broker publication, cloud deployment, and orchestration remain deferred.
 
 ## Prerequisites
 
@@ -17,6 +17,7 @@ From the repository root, create the backend environment file:
 
 ```sh
 cp backend/.env.example backend/.env
+cp payment/.env.example payment/.env
 python3.12 -m venv .venv
 source .venv/bin/activate
 ```
@@ -25,6 +26,7 @@ source .venv/bin/activate
 
 ```powershell
 Copy-Item backend/.env.example backend/.env
+Copy-Item payment/.env.example payment/.env
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
@@ -34,11 +36,12 @@ Install the backend and development tools:
 ```sh
 python -m pip install --upgrade pip
 python -m pip install -e "./backend[dev]"
+python -m pip install -e "./payment[dev]"
 ```
 
 On Windows, use the same pip commands after activating the virtual environment.
 
-The example environment uses a local PostgreSQL database at `127.0.0.1:5432`. For running Django directly on the host, use a local PostgreSQL 16 instance with the credentials in `backend/.env`. In the Compose workflow, PostgreSQL is available to the backend container on the internal Docker network and is not published to the host.
+The Ordering development environment uses PostgreSQL on its private Compose network. Payment has a separate PostgreSQL database, published on host port 5433 for local Payment development. Service-specific environment settings are documented in `backend/.env.example` and `payment/.env.example`.
 
 ## Local startup
 
@@ -60,19 +63,25 @@ The migrations create the `orders`, `order_items`, and `outbox_messages` tables.
 
 ## Docker startup
 
-The backend container applies Django migrations on startup and runs the development server as a non-root user. PostgreSQL 16 must pass its `pg_isready` health check before the backend starts.
+Compose starts four isolated services: Ordering, Ordering PostgreSQL 16, Payment, and Payment PostgreSQL 16. Ordering and its database share a private network; Payment and its database share a separate private network. Payment has no network path to Ordering's database or tables. Both API services run as non-root container users.
 
-```sh
+~~~sh
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up --build
-```
+~~~
 
-The same command works in Windows PowerShell. Open `http://127.0.0.1:8000/health/live` or `http://127.0.0.1:8000/health/ready` to verify the service. Stop and remove the containers with:
+The command is the same in Windows PowerShell. Ordering is available on port 8000 and Payment on port 8001. Their PostgreSQL containers pass pg_isready checks before the APIs start. Payment PostgreSQL also publishes port 5433 for host-based service development.
 
-```sh
+~~~sh
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down
-```
+~~~
 
-The PostgreSQL data volume is named `quickship-postgres-data` and remains after `down`. To remove it and its database contents, run `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down --volumes`.
+The independent data volumes are quickship-postgres-data and quickship-payment-postgres-data. They remain after down. To remove both databases and their data, add --volumes to the Compose down command.
+
+~~~sh
+docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down --volumes
+~~~
+
+This command is also valid in Windows PowerShell.
 
 ## Test and quality commands
 
@@ -95,44 +104,66 @@ The Makefile exposes the command set below. On systems with GNU Make, run `make 
 | Target | Linux/macOS and Windows PowerShell |
 | --- | --- |
 | `install` | `python -m pip install -e "./backend[dev]"` |
+| `install-payment` | `python -m pip install -e "./payment[dev]"` |
+| `install-all` | Installs both Python services |
 | `run` | `python backend/manage.py runserver` |
+| `run-payment` | Initializes Payment tables and starts Uvicorn on port 8001 |
 | `test` | `python -m pytest backend` |
+| `test-payment` | `python -m pytest -c payment/pyproject.toml payment/tests` |
+| `test-payment-postgres` | `python -m pytest -c payment/pytest-postgres.ini payment/tests` |
 | `test-domain` | `python -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests` |
 | `test-application` | `python -m pytest -c backend/pytest-application.ini backend/quickship/ordering/application/tests` |
 | `test-postgres` | `python -m pytest -c backend/pytest-postgres.ini` (requires local PostgreSQL) |
 | `lint` | `python -m ruff check backend` then `python -m ruff format --check backend` |
+| `lint-payment` | Ruff lint and format checks for Payment |
 | `type-check` | `python -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/quickship backend/shared backend/manage.py` |
+| `type-check-payment` | `python -m mypy --config-file payment/pyproject.toml payment/payment_service` |
 | `migrate` | `python backend/manage.py migrate` |
 | `openapi` | `python backend/manage.py spectacular --file docs/api/openapi.yaml --validate` |
 | `docker-up` | `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up --build` |
 | `docker-down` | `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down` |
-| `docker-test-postgres` | `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml run --rm backend python -m pytest -c pytest-postgres.ini` |
+| `docker-test-postgres` | Runs Ordering PostgreSQL integration tests in its container |
+| `docker-test-payment` | Runs Payment tests in the Payment container and database |
+| `docker-test-payment-postgres` | Runs Payment PostgreSQL integration tests in its container |
 | `docker-openapi` | Generate the schema from a running backend and copy it to `docs/api/openapi.yaml` |
 
 To verify the Compose database integration, start the stack:
 
 ```sh
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up --build -d
-docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml exec backend python manage.py check
+docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml exec ordering python manage.py check
 curl --fail http://127.0.0.1:8000/health/live
 curl --fail http://127.0.0.1:8000/health/ready
+curl --fail http://127.0.0.1:8001/health/ready
 ```
 
-Expected results: Django's check reports no issues and both endpoints return 200. The pytest suite verifies that readiness returns 503 when the database connection fails. In Windows PowerShell, use the same Docker and Django commands. Replace each `curl --fail URL` with `(Invoke-WebRequest -Uri URL -Method Get).StatusCode`.
+Expected results: Django's check reports no issues, Ordering liveness and readiness return 200, and Payment readiness returns 200. The Ordering pytest suite verifies that readiness returns 503 when its database connection fails. In Windows PowerShell, use the same Docker and Django commands. Replace each `curl --fail URL` with `(Invoke-WebRequest -Uri URL -Method Get).StatusCode`.
 
 Run PostgreSQL integration tests in the Compose network without publishing the database port:
 
 ```sh
-docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml run --rm backend python -m pytest -c pytest-postgres.ini
+docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml run --rm ordering python -m pytest -c pytest-postgres.ini
 ```
 
-Compose starts PostgreSQL if needed and waits for its health check. Django creates a temporary test database, runs the persistence tests, then removes the one-off backend container. This command works the same in PowerShell.
+Compose starts Ordering PostgreSQL if needed and waits for its health check. Django creates a temporary test database, runs the persistence tests, then removes the one-off Ordering container. This command works the same in PowerShell.
+
+Run Payment unit and API tests with:
+
+~~~sh
+docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml run --rm payment python -m pytest -c pyproject.toml
+~~~
+
+Run Payment PostgreSQL ownership and transaction tests with:
+
+~~~sh
+docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml run --rm payment python -m pytest -c pytest-postgres.ini
+~~~
 
 ## Troubleshooting
 
 - **`could not connect to server`**: Ensure PostgreSQL is running, the host and port in `DATABASE_URL` are correct, and credentials match. For Compose, check `docker compose -f infrastructure/docker/docker-compose.yml ps` and the database logs.
 - **Compose reports `backend/.env` is missing**: Copy `backend/.env.example` to `backend/.env` before starting Compose. The Compose command also reads it for database credentials.
-- **The backend container exits during startup**: Inspect `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml logs backend db`. The backend waits for PostgreSQL health and applies migrations before serving requests.
+- **An API container exits during startup**: Inspect `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml logs ordering ordering-db payment payment-db`. Each API waits for its own PostgreSQL health check.
 - **PowerShell blocks virtual environment activation**: Use `py -3.12 -m venv .venv` and invoke `\.venv\Scripts\python.exe` directly, or adjust the execution policy for the current user according to your environment policy.
 - **`python` is not Python 3.12**: Check `python --version` (or `py -3.12 --version` on Windows), then create the environment with the explicit Python 3.12 interpreter.
 - **PostgreSQL tests cannot create a test database**: Ensure the configured user has `CREATEDB` permission. The local Compose `POSTGRES_USER` has that permission.
@@ -147,11 +178,14 @@ Compose starts PostgreSQL if needed and waits for its health check. Django creat
 - [Database design](docs/database-design.md)
 - [ADR-002: Transactional outbox](docs/adr/ADR-002-transactional-outbox.md)
 - [Ordering API](docs/api/ordering-api.md)
+- [Payment service](payment/README.md)
 
 ## Current implementation scope
 
-Phase 1 provides split Django settings (`base`, `local`, and `test`), environment-based configuration, liveness and database-readiness endpoints, PostgreSQL 16 Compose configuration, pytest, Ruff, and mypy with django-stubs. Phase 2 adds the Ordering aggregate and pure domain tests. Phase 3 adds Ordering application handlers, immutable commands and queries, ports, explicit read DTOs, and in-memory tests. REST endpoints, outbox publication, Payment, Redis, cloud infrastructure, frontend, CI/CD, and Kubernetes are deferred.
+Phase 1 provides split Django settings (`base`, `local`, and `test`), environment-based configuration, liveness and database-readiness endpoints, PostgreSQL 16 Compose configuration, pytest, Ruff, and mypy with django-stubs. Phase 2 adds the Ordering aggregate and pure domain tests. Phase 3 adds Ordering application handlers, immutable commands and queries, ports, explicit read DTOs, and in-memory tests.
 
 Phase 4 adds relational Django persistence for Orders and items, PostgreSQL optimistic locking, a PostgreSQL UnitOfWork, and atomic outbox storage with PostgreSQL-only integration tests. No event publisher, retry worker, or dead-letter queue is included yet.
 
-Phase 5 adds the REST API, Problem Details errors, correlation IDs, and OpenAPI with Swagger UI. Development anonymous access is guarded by debug settings; production authentication and authorization are deferred to the security phase.
+Phase 5 adds the Ordering REST API, Problem Details errors, correlation IDs, and OpenAPI with Swagger UI. Development anonymous access is guarded by debug settings; production authentication and authorization are deferred.
+
+Phase 6 adds the Payment domain, application use cases, fake provider, independent PostgreSQL persistence and outgoing-event store, idempotent OrderSubmitted consumer handler, and FastAPI endpoints. The Payment and Ordering databases are isolated by separate Compose networks. No EventBridge, SQS, SNS, frontend, AWS deployment, or CI/CD is included.

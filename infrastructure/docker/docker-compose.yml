@@ -1,7 +1,7 @@
 name: quickship
 
 services:
-  db:
+  ordering-db:
     image: postgres:16
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-quickship}
@@ -15,22 +15,80 @@ services:
       timeout: 5s
       retries: 10
       start_period: 5s
+    networks:
+      - ordering-network
 
-  backend:
+  ordering:
     build:
       context: ../..
       dockerfile: infrastructure/docker/backend.Dockerfile
     env_file:
       - ../../backend/.env
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-quickship}:${POSTGRES_PASSWORD:-quickship-local}@db:5432/${POSTGRES_DB:-quickship}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-quickship}:${POSTGRES_PASSWORD:-quickship-local}@ordering-db:5432/${POSTGRES_DB:-quickship}
     depends_on:
-      db:
+      ordering-db:
         condition: service_healthy
     command: ["sh", "-c", "python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8000"]
     ports:
       - "8000:8000"
+    networks:
+      - ordering-network
+
+  payment-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: quickship_payment
+      POSTGRES_USER: quickship_payment
+      POSTGRES_PASSWORD: quickship-payment-local
+    volumes:
+      - payment-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    ports:
+      - "5433:5432"
+    networks:
+      - payment-network
+
+  payment:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/payment.Dockerfile
+    environment:
+      PAYMENT_DATABASE_URL: postgresql+psycopg://quickship_payment:quickship-payment-local@payment-db:5432/quickship_payment
+      PAYMENT_PROVIDER_SCENARIO: ${PAYMENT_PROVIDER_SCENARIO:-approve}
+    depends_on:
+      payment-db:
+        condition: service_healthy
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/ready', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      - payment-network
 
 volumes:
   postgres-data:
     name: quickship-postgres-data
+  payment-postgres-data:
+    name: quickship-payment-postgres-data
+
+networks:
+  ordering-network:
+    name: quickship-ordering-network
+  payment-network:
+    name: quickship-payment-network
