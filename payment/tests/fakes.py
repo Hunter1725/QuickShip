@@ -117,7 +117,15 @@ class MemoryOutgoingEventRepository:
     def __init__(self, store: MemoryStore) -> None:
         self._store = store
 
-    def add(self, events: tuple[PaymentDomainEvent, ...]) -> None:
+    def add(
+        self,
+        events: tuple[PaymentDomainEvent, ...],
+        *,
+        correlation_id: UUID | None = None,
+        causation_id: UUID | None = None,
+        traceparent: str | None = None,
+    ) -> None:
+        del correlation_id, causation_id, traceparent
         if self._store.fail_outbox:
             raise RuntimeError("Injected outgoing event persistence failure")
         self._store.events.extend(events)

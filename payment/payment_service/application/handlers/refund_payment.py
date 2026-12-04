@@ -24,7 +24,14 @@ class RefundPayment:
         self._unit_of_work_factory = unit_of_work_factory
         self._provider = provider
 
-    def handle(self, payment_id: UUID) -> PaymentReadDTO:
+    def handle(
+        self,
+        payment_id: UUID,
+        *,
+        correlation_id: UUID | None = None,
+        causation_id: UUID | None = None,
+        traceparent: str | None = None,
+    ) -> PaymentReadDTO:
         with self._unit_of_work_factory() as unit_of_work:
             payment = unit_of_work.payments.get_by_id(payment_id)
             if payment is None:
@@ -54,6 +61,32 @@ class RefundPayment:
                 )
             current.refund(refund_reference)
             unit_of_work.payments.save(current)
-            unit_of_work.outgoing_events.add(current.pull_domain_events())
+            unit_of_work.outgoing_events.add(
+                current.pull_domain_events(),
+                correlation_id=correlation_id or current.order_id,
+                causation_id=causation_id,
+                traceparent=traceparent,
+            )
             unit_of_work.commit()
             return to_read_dto(current)
+
+    def handle_order(
+        self,
+        order_id: UUID,
+        *,
+        correlation_id: UUID | None = None,
+        causation_id: UUID | None = None,
+        traceparent: str | None = None,
+    ) -> PaymentReadDTO:
+        """Refund the payment belonging to an Order; repeats remain idempotent."""
+        with self._unit_of_work_factory() as unit_of_work:
+            payment = unit_of_work.payments.get_by_order_id(order_id)
+            if payment is None:
+                raise PaymentNotFoundError(order_id)
+            payment_id = payment.id
+        return self.handle(
+            payment_id,
+            correlation_id=correlation_id or order_id,
+            causation_id=causation_id,
+            traceparent=traceparent,
+        )

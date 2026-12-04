@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
-from sqlalchemy import func, select, text
+from uuid import UUID
 
+import pytest
 from payment_service.application.handlers.process_order_submitted import ProcessOrderSubmitted
 from payment_service.domain.events import PaymentDomainEvent
 from payment_service.infrastructure.persistence.models import (
@@ -19,6 +19,8 @@ from payment_service.infrastructure.persistence.unit_of_work import (
     unit_of_work_factory,
 )
 from payment_service.infrastructure.providers.fake_provider import FakePaymentProvider
+from sqlalchemy import func, select, text
+
 from tests.helpers import order_submitted
 
 
@@ -92,7 +94,15 @@ def test_payment_processed_key_and_outgoing_event_roll_back_with_payment_write()
     message = order_submitted()
 
     class FailingOutgoingEvents:
-        def add(self, events: tuple[PaymentDomainEvent, ...]) -> None:
+        def add(
+            self,
+            events: tuple[PaymentDomainEvent, ...],
+            *,
+            correlation_id: UUID | None = None,
+            causation_id: UUID | None = None,
+            traceparent: str | None = None,
+        ) -> None:
+            del events, correlation_id, causation_id, traceparent
             raise RuntimeError("Injected Payment outbox failure")
 
     class FailingOutboxUnitOfWork(SqlAlchemyPaymentUnitOfWork):

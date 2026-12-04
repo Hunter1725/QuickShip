@@ -40,8 +40,20 @@ def require_order(unit_of_work: UnitOfWork, order_id: UUID) -> Order:
     return order
 
 
-def collect_domain_events(unit_of_work: UnitOfWork, order: Order) -> None:
+def collect_domain_events(
+    unit_of_work: UnitOfWork,
+    order: Order,
+    *,
+    correlation_id: UUID | None = None,
+    causation_id: UUID | None = None,
+    traceparent: str | None = None,
+) -> None:
     """Stage and clear events raised during the current aggregate operation."""
     events: tuple[DomainEvent, ...] = order.pull_domain_events()
     if events:
-        unit_of_work.event_collector.collect(events)
+        unit_of_work.event_collector.collect(
+            events,
+            correlation_id=correlation_id,
+            causation_id=causation_id,
+            traceparent=traceparent,
+        )

@@ -86,7 +86,12 @@ class ProcessOrderSubmitted:
                 unit_of_work.processed_messages.add(
                     CONSUMER_NAME, message.event_id, message.aggregate_id
                 )
-                unit_of_work.outgoing_events.add(payment.pull_domain_events())
+                unit_of_work.outgoing_events.add(
+                    payment.pull_domain_events(),
+                    correlation_id=message.correlation_id,
+                    causation_id=message.event_id,
+                    traceparent=message.traceparent,
+                )
                 unit_of_work.commit()
                 return to_read_dto(payment)
         except ConcurrentPaymentWriteError:

@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     func,
@@ -85,3 +86,6 @@ class OutgoingEventRecord(PaymentBase):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    publish_attempts: Mapped[int] = mapped_column(default=0, nullable=False)
+    last_error: Mapped[str] = mapped_column(Text, default="", nullable=False)

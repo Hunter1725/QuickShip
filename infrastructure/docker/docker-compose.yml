@@ -26,6 +26,8 @@ services:
       - ../../backend/.env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-quickship}:${POSTGRES_PASSWORD:-quickship-local}@ordering-db:5432/${POSTGRES_DB:-quickship}
+      DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend},ordering"
+      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:-quickship-workflow-local}
     depends_on:
       ordering-db:
         condition: service_healthy
@@ -34,6 +36,26 @@ services:
       - "8000:8000"
     networks:
       - ordering-network
+      - local-messaging-network
+
+  ordering-outbox-publisher:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    env_file:
+      - ../../backend/.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-quickship}:${POSTGRES_PASSWORD:-quickship-local}@ordering-db:5432/${POSTGRES_DB:-quickship}
+      LOCAL_EVENT_BUS_URL: http://local-workflow:8020/events
+      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:-quickship-workflow-local}
+      OUTBOX_POLL_SECONDS: ${OUTBOX_POLL_SECONDS:-0.5}
+    depends_on:
+      ordering-db:
+        condition: service_healthy
+    command: ["python", "-m", "quickship.ordering.infrastructure.adapters.outbox_publisher"]
+    networks:
+      - ordering-network
+      - local-messaging-network
 
   payment-db:
     image: postgres:16
@@ -61,6 +83,7 @@ services:
     environment:
       PAYMENT_DATABASE_URL: postgresql+psycopg://quickship_payment:quickship-payment-local@payment-db:5432/quickship_payment
       PAYMENT_PROVIDER_SCENARIO: ${PAYMENT_PROVIDER_SCENARIO:-approve}
+      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:-quickship-workflow-local}
     depends_on:
       payment-db:
         condition: service_healthy
@@ -80,15 +103,72 @@ services:
       start_period: 10s
     networks:
       - payment-network
+      - local-messaging-network
+
+  payment-outbox-publisher:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/payment.Dockerfile
+    environment:
+      PAYMENT_DATABASE_URL: postgresql+psycopg://quickship_payment:quickship-payment-local@payment-db:5432/quickship_payment
+      LOCAL_EVENT_BUS_URL: http://local-workflow:8020/events
+      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:-quickship-workflow-local}
+      OUTBOX_POLL_SECONDS: ${OUTBOX_POLL_SECONDS:-0.5}
+    depends_on:
+      payment-db:
+        condition: service_healthy
+    command: ["python", "-m", "payment_service.infrastructure.persistence.outbox_publisher"]
+    networks:
+      - payment-network
+      - local-messaging-network
+
+  local-workflow:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/workflow.Dockerfile
+    environment:
+      LOCAL_WORKFLOW_DB: /data/local-workflow.sqlite3
+      LOCAL_MAX_ATTEMPTS: ${LOCAL_MAX_ATTEMPTS:-3}
+      SAGA_TIMEOUT_SECONDS: ${SAGA_TIMEOUT_SECONDS:-300}
+      PAYMENT_SERVICE_URL: http://payment:8001
+      ORDERING_SERVICE_URL: http://ordering:8000
+      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:-quickship-workflow-local}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - local-workflow-data:/data
+    ports:
+      - "8020:8020"
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8020/health/ready', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - local-messaging-network
+
+  workflow-test:
+    profiles: ["test"]
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/workflow-test.Dockerfile
+    volumes:
+      - ../../workflow:/app
+    command: ["python", "-m", "pytest", "tests", "-q"]
 
 volumes:
   postgres-data:
     name: quickship-postgres-data
   payment-postgres-data:
     name: quickship-payment-postgres-data
+  local-workflow-data:
+    name: quickship-local-workflow-data
 
 networks:
   ordering-network:
     name: quickship-ordering-network
   payment-network:
     name: quickship-payment-network
+  local-messaging-network:
+    name: quickship-local-messaging-network

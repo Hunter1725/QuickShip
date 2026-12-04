@@ -4,6 +4,7 @@ import os
 from functools import lru_cache
 
 from payment_service.application.handlers.get_payment import GetPayment
+from payment_service.application.handlers.process_order_submitted import ProcessOrderSubmitted
 from payment_service.application.handlers.refund_payment import RefundPayment
 from payment_service.application.ports.payment_provider import PaymentProvider
 from payment_service.infrastructure.persistence.unit_of_work import unit_of_work_factory
@@ -28,3 +29,8 @@ def get_get_payment() -> GetPayment:
 def get_refund_payment() -> RefundPayment:
     """Build the RefundPayment handler for one request."""
     return RefundPayment(unit_of_work_factory, get_provider())
+
+
+def get_process_order_submitted() -> ProcessOrderSubmitted:
+    """Build the consumer-facing application handler."""
+    return ProcessOrderSubmitted(unit_of_work_factory, get_provider())

@@ -1,6 +1,6 @@
 # QuickShip
 
-QuickShip is a phased learning project for a resilient order fulfillment platform. The repository contains an Ordering Django API and an independently deployable Payment FastAPI service, each with its own PostgreSQL database. Inventory, shipping execution, broker publication, cloud deployment, and orchestration remain deferred.
+QuickShip is a phased learning project for a resilient order fulfillment platform. The Ordering Django API and independently deployable Payment FastAPI service each own a PostgreSQL database. Phase 7 adds a replaceable local messaging adapter with durable queues, dead-letter queues, Inventory and Shipping simulations, notifications, and a persisted Order saga. AWS deployment remains deferred.
 
 ## Prerequisites
 
@@ -63,7 +63,7 @@ The migrations create the `orders`, `order_items`, and `outbox_messages` tables.
 
 ## Docker startup
 
-Compose starts four isolated services: Ordering, Ordering PostgreSQL 16, Payment, and Payment PostgreSQL 16. Ordering and its database share a private network; Payment and its database share a separate private network. Payment has no network path to Ordering's database or tables. Both API services run as non-root container users.
+Compose starts Ordering and Payment with their separate PostgreSQL 16 databases, a publisher for each transactional outbox, and the local workflow adapter. Only the service and its own database share a database network. The workflow adapter can call service APIs but cannot reach either database. API, publisher, and workflow containers run as non-root users.
 
 ~~~sh
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up --build
@@ -75,7 +75,7 @@ The command is the same in Windows PowerShell. Ordering is available on port 800
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down
 ~~~
 
-The independent data volumes are quickship-postgres-data and quickship-payment-postgres-data. They remain after down. To remove both databases and their data, add --volumes to the Compose down command.
+The data volumes are quickship-postgres-data, quickship-payment-postgres-data, and quickship-local-workflow-data. They remain after down. To remove local data, add --volumes to the Compose down command.
 
 ~~~sh
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down --volumes
@@ -92,6 +92,8 @@ python -m pytest backend
 python -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests
 python -m pytest -c backend/pytest-application.ini backend/quickship/ordering/application/tests
 python -m pytest -c backend/pytest-postgres.ini
+python -m pytest -c workflow/pyproject.toml workflow/tests
+python -m pytest -c payment/pyproject.toml payment/tests
 python -m ruff check backend
 python -m ruff format --check backend
 python -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/quickship backend/shared backend/manage.py
@@ -99,23 +101,28 @@ python -m mypy --config-file backend/pyproject.toml backend/quickship_config bac
 
 The standard `pytest backend` run uses isolated test settings and excludes the PostgreSQL integration filename pattern. PostgreSQL integration tests use `pytest-postgres.ini`; they require a PostgreSQL database user allowed to create a test database. The Compose test target runs them inside the Docker network.
 
+Run the local workflow tests without a database or network using `make docker-test-workflow` (or the Docker Compose command below). Those tests exercise the full happy path, all three compensation paths, duplicate delivery, bounded retries and DLQ redrive, worker restart, and saga timeout using in-memory HTTP service boundaries and a temporary SQLite store.
+
 The Makefile exposes the command set below. On systems with GNU Make, run `make <target>` from the repository root. The listed commands also work in Windows PowerShell after environment setup.
 
 | Target | Linux/macOS and Windows PowerShell |
 | --- | --- |
 | `install` | `python -m pip install -e "./backend[dev]"` |
 | `install-payment` | `python -m pip install -e "./payment[dev]"` |
+| `install-workflow` | `python -m pip install -e "./workflow[dev]"` |
 | `install-all` | Installs both Python services |
 | `run` | `python backend/manage.py runserver` |
 | `run-payment` | Initializes Payment tables and starts Uvicorn on port 8001 |
 | `test` | `python -m pytest backend` |
 | `test-payment` | `python -m pytest -c payment/pyproject.toml payment/tests` |
 | `test-payment-postgres` | `python -m pytest -c payment/pytest-postgres.ini payment/tests` |
+| `test-workflow` | `python -m pytest workflow/tests` |
 | `test-domain` | `python -m pytest -c backend/pytest-domain.ini backend/quickship/ordering/tests` |
 | `test-application` | `python -m pytest -c backend/pytest-application.ini backend/quickship/ordering/application/tests` |
 | `test-postgres` | `python -m pytest -c backend/pytest-postgres.ini` (requires local PostgreSQL) |
 | `lint` | `python -m ruff check backend` then `python -m ruff format --check backend` |
 | `lint-payment` | Ruff lint and format checks for Payment |
+| `lint-workflow` | Ruff lint and format checks for the local adapter |
 | `type-check` | `python -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/quickship backend/shared backend/manage.py` |
 | `type-check-payment` | `python -m mypy --config-file payment/pyproject.toml payment/payment_service` |
 | `migrate` | `python backend/manage.py migrate` |
@@ -125,6 +132,7 @@ The Makefile exposes the command set below. On systems with GNU Make, run `make 
 | `docker-test-postgres` | Runs Ordering PostgreSQL integration tests in its container |
 | `docker-test-payment` | Runs Payment tests in the Payment container and database |
 | `docker-test-payment-postgres` | Runs Payment PostgreSQL integration tests in its container |
+| `docker-test-workflow` | Runs isolated end-to-end workflow tests in a one-off container |
 | `docker-openapi` | Generate the schema from a running backend and copy it to `docs/api/openapi.yaml` |
 
 To verify the Compose database integration, start the stack:
@@ -137,7 +145,19 @@ curl --fail http://127.0.0.1:8000/health/ready
 curl --fail http://127.0.0.1:8001/health/ready
 ```
 
-Expected results: Django's check reports no issues, Ordering liveness and readiness return 200, and Payment readiness returns 200. The Ordering pytest suite verifies that readiness returns 503 when its database connection fails. In Windows PowerShell, use the same Docker and Django commands. Replace each `curl --fail URL` with `(Invoke-WebRequest -Uri URL -Method Get).StatusCode`.
+Expected results: Django's check reports no issues, Ordering liveness and readiness return 200, Payment readiness returns 200, and the local messaging adapter responds on port 8020. The Ordering pytest suite verifies that readiness returns 503 when its database connection fails. In Windows PowerShell, use the same Docker and Django commands. Replace each `curl --fail URL` with `(Invoke-WebRequest -Uri URL -Method Get).StatusCode`.
+
+## Local event workflow
+
+The local adapter exposes an EventBridge-like bus, durable SQS-like queues and DLQs, and an SNS-like notification topic. It runs the Order saga and local Inventory, Shipping, and Notification consumers. It is intentionally isolated from AWS SDKs so the transport can be replaced in the AWS phase. See [docs/event-driven-workflow.md](docs/event-driven-workflow.md) for resource names, failure controls, queue redrive, and end-to-end examples.
+
+Run the complete local workflow suite:
+
+~~~sh
+docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml run --build --rm workflow-test
+~~~
+
+The same command runs in PowerShell. `GET http://127.0.0.1:8020/resources` lists the local bus, queues, DLQs, topic, and subscriptions. Development controls are available under `/dev`; they are intended for local use only.
 
 Run PostgreSQL integration tests in the Compose network without publishing the database port:
 

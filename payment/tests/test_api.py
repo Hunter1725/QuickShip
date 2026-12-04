@@ -1,7 +1,6 @@
 """Payment REST API tests using in-memory application ports."""
 
 from fastapi.testclient import TestClient
-
 from payment_service.application.handlers.get_payment import GetPayment
 from payment_service.application.handlers.process_order_submitted import ProcessOrderSubmitted
 from payment_service.application.handlers.refund_payment import RefundPayment
@@ -11,6 +10,7 @@ from payment_service.infrastructure.providers.fake_provider import (
 )
 from payment_service.main import create_app
 from payment_service.presentation.api.dependencies import get_get_payment, get_refund_payment
+
 from tests.fakes import MemoryStore, MemoryUnitOfWorkFactory
 from tests.helpers import order_submitted
 

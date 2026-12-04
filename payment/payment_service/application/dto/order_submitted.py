@@ -16,6 +16,8 @@ class OrderSubmittedMessage:
     occurred_at: datetime
     order_number: str
     amount: PaymentAmount
+    correlation_id: UUID | None = None
+    traceparent: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.event_id, UUID) or not isinstance(self.aggregate_id, UUID):
@@ -28,3 +30,5 @@ class OrderSubmittedMessage:
             raise ValueError("order_number must be non-empty")
         object.__setattr__(self, "occurred_at", self.occurred_at.astimezone(UTC))
         object.__setattr__(self, "order_number", self.order_number.strip())
+        if self.correlation_id is None:
+            object.__setattr__(self, "correlation_id", self.aggregate_id)

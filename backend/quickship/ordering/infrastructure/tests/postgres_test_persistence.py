@@ -147,7 +147,11 @@ def test_order_write_rolls_back_when_outbox_staging_fails(
 ) -> None:
     order = _new_order()
 
-    def fail_add(self: DjangoOutboxRepository, event: object) -> None:
+    def fail_add(
+        self: DjangoOutboxRepository,
+        event: object,
+        **metadata: object,
+    ) -> None:
         raise RuntimeError("simulated outbox failure")
 
     monkeypatch.setattr(DjangoOutboxRepository, "add", fail_add)

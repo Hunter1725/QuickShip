@@ -57,7 +57,15 @@ class InMemoryEventCollector:
     def __init__(self) -> None:
         self.events: list[DomainEvent] = []
 
-    def collect(self, events: tuple[DomainEvent, ...]) -> None:
+    def collect(
+        self,
+        events: tuple[DomainEvent, ...],
+        *,
+        correlation_id: UUID | None = None,
+        causation_id: UUID | None = None,
+        traceparent: str | None = None,
+    ) -> None:
+        del correlation_id, causation_id, traceparent
         self.events.extend(events)
 
     def restore(self, snapshot: list[DomainEvent]) -> None:

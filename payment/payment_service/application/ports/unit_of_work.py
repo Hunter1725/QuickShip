@@ -20,7 +20,14 @@ class ProcessedMessageRepository(Protocol):
 class OutgoingEventRepository(Protocol):
     """Transactional persistence for Payment integration events."""
 
-    def add(self, events: tuple[PaymentDomainEvent, ...]) -> None: ...
+    def add(
+        self,
+        events: tuple[PaymentDomainEvent, ...],
+        *,
+        correlation_id: UUID | None = None,
+        causation_id: UUID | None = None,
+        traceparent: str | None = None,
+    ) -> None: ...
 
 
 class PaymentUnitOfWork(Protocol):

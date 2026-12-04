@@ -4,7 +4,6 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-
 from payment_service.domain.entities.payment import Payment, PaymentStatus
 from payment_service.domain.errors import InvalidPaymentAmountError, InvalidPaymentStateError
 from payment_service.domain.events import PaymentAuthorized, PaymentRefunded, PaymentRejected

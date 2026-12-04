@@ -5,6 +5,7 @@ from sqlalchemy import text
 
 from payment_service.infrastructure.persistence.session import get_engine
 from payment_service.presentation.api.errors import install_error_handling
+from payment_service.presentation.api.internal_routes import router as internal_router
 from payment_service.presentation.api.routes import router
 
 
@@ -19,6 +20,7 @@ def create_app() -> FastAPI:
         openapi_url="/api/v1/openapi.json",
     )
     app.include_router(router, prefix="/api/v1")
+    app.include_router(internal_router)
     install_error_handling(app)
 
     @app.get("/health/live", include_in_schema=False)

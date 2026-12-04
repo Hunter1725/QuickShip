@@ -137,7 +137,14 @@ class SqlAlchemyOutgoingEventRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def add(self, events: tuple[PaymentDomainEvent, ...]) -> None:
+    def add(
+        self,
+        events: tuple[PaymentDomainEvent, ...],
+        *,
+        correlation_id: UUID | None = None,
+        causation_id: UUID | None = None,
+        traceparent: str | None = None,
+    ) -> None:
         for event in events:
             event_type, data = self._serialize(event)
             self._session.add(
@@ -151,6 +158,9 @@ class SqlAlchemyOutgoingEventRepository:
                         "aggregate_id": str(event.aggregate_id),
                         "occurred_at": event.occurred_at.astimezone(UTC).isoformat(),
                         "data": data,
+                        "correlation_id": str(correlation_id or event.aggregate_id),
+                        "causation_id": str(causation_id) if causation_id else None,
+                        "traceparent": traceparent,
                     },
                 )
             )

@@ -4,7 +4,6 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-
 from payment_service.application.exceptions import PaymentNotFoundError
 from payment_service.application.handlers.get_payment import GetPayment
 from payment_service.application.handlers.process_order_submitted import ProcessOrderSubmitted
@@ -18,6 +17,7 @@ from payment_service.infrastructure.providers.fake_provider import (
     PaymentProviderTimeoutError,
     ProviderScenario,
 )
+
 from tests.fakes import MemoryStore, MemoryUnitOfWorkFactory
 from tests.helpers import order_submitted
 
