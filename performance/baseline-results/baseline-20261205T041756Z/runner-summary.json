@@ -1,0 +1,25 @@
+﻿{
+    "run_id":  "baseline-20261205T041756Z",
+    "finished_at":  "2026-12-05T04:48:24.8316190+00:00",
+    "k6_exit_code":  null,
+    "run_directory":  "D:\\Repo\\QuickShip\\performance\\baseline-results\\baseline-20261205T041756Z",
+    "dataset_after":  {
+                          "sampled_at":  "2026-12-05T04:48:24.1495573+00:00",
+                          "ordering":  {
+                                           "query_calls":  599366,
+                                           "active_connections":  2,
+                                           "database_size_bytes":  26221591,
+                                           "orders":  16335,
+                                           "order_items":  16326,
+                                           "outbox_messages":  9598
+                                       },
+                          "payment":  {
+                                          "query_calls":  164038,
+                                          "active_connections":  4,
+                                          "database_size_bytes":  27769879,
+                                          "payments":  8162,
+                                          "processed_messages":  8162,
+                                          "outgoing_events":  12456
+                                      }
+                      }
+}

@@ -47,14 +47,14 @@ The Ordering development environment uses PostgreSQL on its private Compose netw
 
 ## Local startup
 
-Start PostgreSQL locally, then run migrations and Django from the repository root:
+Start PostgreSQL and Redis locally, then run migrations and Django from the repository root:
 
 ```sh
 python backend/manage.py migrate
 python backend/manage.py runserver
 ```
 
-PowerShell commands are identical after activating the environment. Django loads `backend/.env`; the local settings module is selected automatically by `manage.py`.
+For the Compose-backed dependencies, run `docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up -d ordering-db redis` first. PowerShell commands are identical after activating the environment. Django loads `backend/.env`; the local settings module is selected automatically by `manage.py`.
 
 The health endpoints are:
 
@@ -65,7 +65,7 @@ The migrations create the `orders`, `order_items`, and `outbox_messages` tables.
 
 ## Docker startup
 
-Compose starts the React frontend, Ordering and Payment with their separate PostgreSQL 16 databases, a publisher for each transactional outbox, and the local workflow adapter. Only each service can reach its own database; the frontend has a separate API-only network. The workflow adapter can call service APIs but cannot reach either database. API, publisher, and workflow containers run as non-root users.
+Compose starts the React frontend, Ordering and Payment with their separate PostgreSQL 16 databases, the Redis read cache, a publisher for each transactional outbox, and the local workflow adapter. Only each service can reach its own database; the frontend has a separate API-only network. The workflow adapter can call service APIs but cannot reach either database. API, publisher, and workflow containers run as non-root users.
 
 ~~~sh
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up --build
@@ -86,6 +86,28 @@ docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.y
 ~~~
 
 This command is also valid in Windows PowerShell.
+
+## Redis read cache and performance evidence
+
+Ordering caches only the single-order GET read model using the Redis key `order:v1:{order_id}` with a 60-second TTL. A successful Ordering UnitOfWork invalidates changed Order keys after PostgreSQL commits. Redis is best effort: cache connection errors fall through to PostgreSQL, and cache entries never become the system of record. Order list responses are not cached. The local test settings use Django's in-memory cache and do not require Redis.
+
+The Phase 9 load harness and captured runs are under [performance](performance/README.md). It records the uncached baseline before the cache change and reruns the same 50/20/20/10 traffic profile after the change. Start the local stack with the performance overlay, then run:
+
+Linux/macOS:
+
+```sh
+docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml -f performance/compose.yml up --build -d
+./performance/run.sh improved
+```
+
+Windows PowerShell:
+
+```powershell
+docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml -f performance/compose.yml up --build -d
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File performance/run.ps1 -RunName improved
+```
+
+The runner saves raw k6 output, a summary, environment and dataset snapshots, database query and connection samples, container CPU and memory, and local queue depth and oldest-message age under `performance/improved-results/<run-id>/`. See [performance/analysis.md](performance/analysis.md) for the recorded comparison and known measurement limits.
 
 ## Test and quality commands
 

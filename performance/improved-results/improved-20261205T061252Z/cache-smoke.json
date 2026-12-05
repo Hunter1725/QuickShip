@@ -1,0 +1,9 @@
+{
+  "observed_at": "2026-12-05T06:57:18.8715527+00:00",
+  "method": "GET",
+  "path": "/api/v1/orders/0a2374ee-3266-4ea0-bf55-41e28c898759",
+  "http_status": 200,
+  "response_bytes": 699,
+  "redis_key": "order:v1:0a2374ee-3266-4ea0-bf55-41e28c898759",
+  "ttl_seconds_observed": 60
+}

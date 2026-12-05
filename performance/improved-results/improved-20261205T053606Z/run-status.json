@@ -1,0 +1,14 @@
+{
+  "scenario_completed": true,
+  "scheduled_duration_seconds": 1203,
+  "iterations": 79998,
+  "requests": 79998,
+  "request_failures": 0,
+  "k6_summary_complete": true,
+  "resource_sample_count": 38,
+  "resource_samples_first_at": "2026-12-05T05:36:10.0675481+00:00",
+  "resource_samples_last_at": "2026-12-05T05:47:57.8278863+00:00",
+  "resource_sampling_complete": false,
+  "dataset_after_available": false,
+  "notes": "The k6 scenario and summary completed, but the runner stopped sampling before the scheduled window ended. See performance/analysis.md."
+}

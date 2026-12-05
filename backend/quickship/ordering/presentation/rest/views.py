@@ -25,6 +25,7 @@ from quickship.ordering.application.handlers.remove_order_item import RemoveOrde
 from quickship.ordering.application.handlers.submit_order import SubmitOrderHandler
 from quickship.ordering.application.queries.get_order import GetOrderQuery
 from quickship.ordering.application.queries.list_orders import ListOrdersQuery
+from quickship.ordering.infrastructure.adapters.order_read_cache import DjangoOrderReadCache
 from quickship.ordering.infrastructure.adapters.order_read_repository import (
     DjangoOrderReadRepository,
 )
@@ -53,7 +54,10 @@ _ERROR_RESPONSES = {
 
 
 def _read_order(order_id: UUID) -> OrderReadDTO:
-    return GetOrderHandler(DjangoOrderReadRepository()).handle(GetOrderQuery(order_id))
+    return GetOrderHandler(
+        DjangoOrderReadRepository(),
+        DjangoOrderReadCache(),
+    ).handle(GetOrderQuery(order_id))
 
 
 def _order_location(request: Request, order_id: UUID) -> str:

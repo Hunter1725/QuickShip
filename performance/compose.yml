@@ -1,0 +1,31 @@
+services:
+  ordering-db:
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=top
+
+  payment-db:
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=top
+
+  local-workflow:
+    volumes:
+      - ../../performance:/performance:ro
+
+  loadtest:
+    image: grafana/k6:2.4.0
+    profiles: ["performance"]
+    working_dir: /performance
+    volumes:
+      - ../../performance:/performance
+    environment:
+      ORDERING_BASE_URL: http://ordering:8000/api/v1
+    networks:
+      - frontend-network

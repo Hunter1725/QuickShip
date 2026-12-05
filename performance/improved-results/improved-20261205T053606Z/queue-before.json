@@ -1,0 +1,19 @@
+{
+  "sampled_at": "2026-12-05T05:34:36.636236+00:00",
+  "queues": {
+    "payment-order-submitted": { "depth": 0, "oldest_message_age_seconds": 0.0 },
+    "payment-dlq": { "depth": 0, "oldest_message_age_seconds": 0.0 },
+    "inventory-command": { "depth": 0, "oldest_message_age_seconds": 0.0 },
+    "inventory-dlq": { "depth": 0, "oldest_message_age_seconds": 0.0 },
+    "shipping-command": { "depth": 0, "oldest_message_age_seconds": 0.0 },
+    "shipping-dlq": { "depth": 0, "oldest_message_age_seconds": 0.0 },
+    "workflow-saga": { "depth": 0, "oldest_message_age_seconds": 0.0 },
+    "workflow-saga-dlq": { "depth": 7, "oldest_message_age_seconds": 142574.591651 },
+    "notification-dispatch": { "depth": 0, "oldest_message_age_seconds": 0.0 },
+    "notification-dlq": { "depth": 0, "oldest_message_age_seconds": 0.0 },
+    "email-notifications": { "depth": 0, "oldest_message_age_seconds": 0.0 },
+    "email-notifications-dlq": { "depth": 0, "oldest_message_age_seconds": 0.0 },
+    "audit-notifications": { "depth": 0, "oldest_message_age_seconds": 0.0 },
+    "audit-notifications-dlq": { "depth": 0, "oldest_message_age_seconds": 0.0 }
+  }
+}

@@ -12,6 +12,16 @@ DATABASES = {
         default="postgresql://quickship:quickship-local@127.0.0.1:5432/quickship",
     ),
 }
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "quickship-postgres-tests",
+        "KEY_FUNCTION": (
+            "quickship.ordering.infrastructure.adapters.order_read_cache.order_cache_key"
+        ),
+    }
+}
+ORDER_READ_CACHE_TTL_SECONDS = 60
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 REST_FRAMEWORK = {
     **REST_FRAMEWORK,  # noqa: F405

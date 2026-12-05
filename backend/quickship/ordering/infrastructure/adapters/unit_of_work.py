@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from types import TracebackType
 from typing import Any
+from uuid import UUID
 
 from django.db import connections, transaction
 
@@ -12,6 +13,7 @@ from quickship.ordering.application.ports.order_repository import OrderRepositor
 from quickship.ordering.application.ports.unit_of_work import UnitOfWork
 
 from .event_collector import DjangoEventCollector
+from .order_read_cache import DjangoOrderReadCache
 from .order_repository import DjangoOrderRepository
 from .outbox_repository import DjangoOutboxRepository
 
@@ -65,6 +67,13 @@ class PostgresUnitOfWork(UnitOfWork):
         try:
             if exc_type is None and not self._commit_requested:
                 transaction.set_rollback(True, using=self._using)
+            elif exc_type is None and self._orders is not None:
+                for order_id in self._orders.changed_order_ids:
+
+                    def invalidate_cached_order(changed_order_id: UUID = order_id) -> None:
+                        DjangoOrderReadCache().invalidate(changed_order_id)
+
+                    transaction.on_commit(invalidate_cached_order, using=self._using)
             return atomic.__exit__(exc_type, exc_value, traceback)
         finally:
             self._atomic = None

@@ -1,6 +1,20 @@
 name: quickship
 
 services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    networks:
+      - ordering-network
+
   ordering-db:
     image: postgres:16
     environment:
@@ -26,6 +40,8 @@ services:
       - ../../backend/.env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-quickship}:${POSTGRES_PASSWORD:-quickship-local}@ordering-db:5432/${POSTGRES_DB:-quickship}
+      CACHE_URL: redis://redis:6379/1
+      ORDER_READ_CACHE_TTL_SECONDS: ${ORDER_READ_CACHE_TTL_SECONDS:-60}
       DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend},ordering"
       WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:-quickship-workflow-local}
     depends_on:

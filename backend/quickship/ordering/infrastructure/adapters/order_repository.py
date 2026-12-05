@@ -20,6 +20,12 @@ class DjangoOrderRepository(OrderRepository):
     def __init__(self, *, using: str = "default") -> None:
         self._using = using
         self._loaded_versions: dict[UUID, int] = {}
+        self._changed_order_ids: set[UUID] = set()
+
+    @property
+    def changed_order_ids(self) -> frozenset[UUID]:
+        """Return aggregate IDs written during this UnitOfWork."""
+        return frozenset(self._changed_order_ids)
 
     def add(self, order: Order) -> None:
         """Insert a new aggregate and all its item records in the active UoW."""
@@ -33,6 +39,7 @@ class DjangoOrderRepository(OrderRepository):
         if records:
             OrderItemRecord.objects.using(self._using).bulk_create(records)
         self._loaded_versions[order.id] = 0
+        self._changed_order_ids.add(order.id)
 
     def get_by_id(self, order_id: UUID) -> Order | None:
         """Load and map an aggregate, retaining its version for a later save."""
@@ -73,6 +80,7 @@ class DjangoOrderRepository(OrderRepository):
         if records:
             OrderItemRecord.objects.using(self._using).bulk_create(records)
         self._loaded_versions[order.id] = expected_version + 1
+        self._changed_order_ids.add(order.id)
 
     def _require_transaction(self) -> None:
         if not connections[self._using].in_atomic_block:

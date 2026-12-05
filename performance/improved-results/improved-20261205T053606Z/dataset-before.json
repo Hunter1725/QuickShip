@@ -1,0 +1,19 @@
+﻿{
+    "sampled_at":  "2026-12-05T05:36:07.6007968+00:00",
+    "ordering":  {
+                     "query_calls":  4180,
+                     "active_connections":  2,
+                     "database_size_bytes":  31521815,
+                     "orders":  16335,
+                     "order_items":  16326,
+                     "outbox_messages":  16312
+                 },
+    "payment":  {
+                    "query_calls":  1777,
+                    "active_connections":  3,
+                    "database_size_bytes":  31210519,
+                    "payments":  8162,
+                    "processed_messages":  8162,
+                    "outgoing_events":  15864
+                }
+}

@@ -1,0 +1,2 @@
+NOTICE:  extension "pg_stat_statements" already exists, skipping
+NOTICE:  extension "pg_stat_statements" already exists, skipping

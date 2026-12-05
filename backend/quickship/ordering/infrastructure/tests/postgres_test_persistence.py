@@ -7,6 +7,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
+from django.core.cache import cache
 from django.db import close_old_connections, connections, transaction
 
 from quickship.ordering.application.dto.order_read_dto import OrderReadRecord
@@ -17,6 +18,9 @@ from quickship.ordering.domain.value_objects.address import Address
 from quickship.ordering.domain.value_objects.money import Money
 from quickship.ordering.domain.value_objects.quantity import Quantity
 from quickship.ordering.infrastructure.adapters.exceptions import OptimisticLockError
+from quickship.ordering.infrastructure.adapters.order_read_cache import (
+    DjangoOrderReadCache,
+)
 from quickship.ordering.infrastructure.adapters.order_read_repository import (
     DjangoOrderReadRepository,
 )
@@ -238,3 +242,28 @@ def test_repositories_return_domain_and_application_records_not_orm_models() -> 
     assert not isinstance(projection, OrderRecord)
     assert projection is not None
     assert projection.items[0].unit_price == Decimal("12.340000000001")
+
+
+def test_order_cache_invalidation_runs_only_after_a_successful_order_commit() -> None:
+    order = _new_order()
+    key = DjangoOrderReadCache.key_for(order.id)
+    cache.set(key, "stale read model", timeout=60)
+
+    with PostgresUnitOfWork() as unit_of_work:
+        unit_of_work.orders.add(order)
+        assert cache.get(key) == "stale read model"
+        unit_of_work.commit()
+
+    assert cache.get(key) is None
+
+    rolled_back_order = _new_order()
+    rollback_key = DjangoOrderReadCache.key_for(rolled_back_order.id)
+    cache.set(rollback_key, "stale read model", timeout=60)
+    with pytest.raises(RuntimeError, match="force rollback"):
+        with PostgresUnitOfWork() as unit_of_work:
+            unit_of_work.orders.add(rolled_back_order)
+            unit_of_work.commit()
+            raise RuntimeError("force rollback")
+
+    assert cache.get(rollback_key) == "stale read model"
+    assert not OrderRecord.objects.filter(pk=rolled_back_order.id).exists()
