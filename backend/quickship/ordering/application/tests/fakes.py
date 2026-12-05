@@ -144,3 +144,6 @@ class InMemoryOrderReadRepository:
 
     def get_by_id(self, order_id: UUID) -> OrderReadRecord | None:
         return self.records.get(order_id)
+
+    def list_recent(self, *, limit: int = 50) -> tuple[OrderReadRecord, ...]:
+        return tuple(self.records.values())[:limit]

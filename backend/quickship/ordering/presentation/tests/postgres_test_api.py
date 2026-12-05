@@ -80,6 +80,22 @@ def test_create_order_and_get_order_returns_explicit_read_data() -> None:
     assert Decimal(retrieved.data["subtotal"]["amount"]) == Decimal("0")
 
 
+def test_order_collection_lists_recent_orders_with_bounded_limit() -> None:
+    client = APIClient()
+    first_id = _create_order(client)
+    second_id = _create_order(client)
+
+    response = client.get("/api/v1/orders?limit=1")
+    invalid_limit = client.get("/api/v1/orders?limit=101")
+
+    assert response.status_code == 200
+    assert response.data["count"] == 1
+    assert len(response.data["orders"]) == 1
+    assert response.data["orders"][0]["order_id"] == second_id
+    assert first_id != second_id
+    assert invalid_limit.status_code == 400
+
+
 def test_add_item_and_delete_item_by_item_uuid() -> None:
     client = APIClient()
     order_id = _create_order(client)

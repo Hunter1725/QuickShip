@@ -73,6 +73,15 @@ class CreateOrderResponseSerializer(serializers.Serializer):
     status = serializers.CharField()
 
 
+class OrderListQuerySerializer(serializers.Serializer):
+    limit = serializers.IntegerField(required=False, min_value=1, max_value=100, default=50)
+
+
+class OrderListResponseSerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    orders = OrderResponseSerializer(many=True)
+
+
 class ProblemDetailsSerializer(serializers.Serializer):
     type = serializers.CharField()
     title = serializers.CharField()

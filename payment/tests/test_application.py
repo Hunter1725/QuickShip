@@ -164,8 +164,11 @@ def test_get_payment_returns_dto_and_not_found_is_explicit() -> None:
     handler = GetPayment(MemoryUnitOfWorkFactory(store))
 
     assert handler.handle(payment.payment_id).payment_id == payment.payment_id
+    assert handler.handle_by_order_id(payment.order_id).payment_id == payment.payment_id
     with pytest.raises(PaymentNotFoundError):
         handler.handle(uuid4())
+    with pytest.raises(PaymentNotFoundError):
+        handler.handle_by_order_id(uuid4())
 
 
 def test_outbox_failure_rolls_back_payment_and_processed_key() -> None:

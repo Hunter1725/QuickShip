@@ -6,6 +6,7 @@ The versioned API is served below `/api/v1`. Views validate transport input with
 
 | Method | Path | Result |
 | --- | --- | --- |
+| `GET` | `/api/v1/orders?limit=50` | Return up to 100 recent orders for the order board. |
 | `POST` | `/api/v1/orders` | Create a draft order; returns `201 Created` and `Location`. |
 | `POST` | `/api/v1/orders/{order_id}/items` | Add a Catalog product snapshot; returns the updated order. |
 | `DELETE` | `/api/v1/orders/{order_id}/items/{item_id}` | Remove the matching line; returns the updated order. |
@@ -14,6 +15,8 @@ The versioned API is served below `/api/v1`. Views validate transport input with
 | `GET` | `/api/v1/orders/{order_id}` | Return an explicit order read representation. |
 
 Identifiers in paths and bodies are UUIDs. Money is represented as `{ "amount": "19.99", "currency": "USD" }`; the amount is a JSON string so decimal precision is retained.
+
+The order list accepts an optional `limit` query parameter from 1 to 100 (default 50) and returns `{ "count": 1, "orders": [...] }`. It is intended for the local operations screen; customer authorization and cursor pagination are deferred.
 
 ## Development access and Catalog snapshots
 
@@ -43,6 +46,7 @@ Start the local Docker stack first. For Linux/macOS, set a shell variable for th
 ```sh
 API=http://127.0.0.1:8000/api/v1
 curl -i -X POST "$API/orders" -H 'Content-Type: application/json' -H 'X-Correlation-ID: quickship-demo-1' -d '{"customer_id":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee","currency":"USD","shipping_address":{"recipient_name":"Mina Nguyen","line1":"12 Tran Hung Dao","city":"Da Nang","postal_code":"550000","country_code":"VN"}}'
+curl -i "$API/orders?limit=50"
 ```
 
 In PowerShell:

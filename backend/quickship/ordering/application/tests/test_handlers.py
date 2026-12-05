@@ -33,7 +33,9 @@ from quickship.ordering.application.handlers import (
     RemoveOrderItemHandler,
     SubmitOrderHandler,
 )
+from quickship.ordering.application.handlers.list_orders import ListOrdersHandler
 from quickship.ordering.application.queries import GetOrderQuery
+from quickship.ordering.application.queries.list_orders import ListOrdersQuery
 from quickship.ordering.application.tests.fakes import (
     InMemoryCatalogReader,
     InMemoryEventCollector,
@@ -272,3 +274,32 @@ def test_get_order_maps_read_record_to_explicit_read_dto() -> None:
 def test_get_order_raises_application_not_found_error() -> None:
     with pytest.raises(OrderNotFoundError):
         GetOrderHandler(InMemoryOrderReadRepository()).handle(GetOrderQuery(order_id=uuid4()))
+
+
+def test_list_orders_returns_bounded_read_dtos() -> None:
+    repository = InMemoryOrderReadRepository()
+    order_id = uuid4()
+    repository.records[order_id] = OrderReadRecord(
+        order_id=order_id,
+        order_number="QS-LIST-1",
+        customer_id=uuid4(),
+        shipping_address=AddressReadRecord(
+            recipient_name="Jordan Lee",
+            line1="8 Harbor Way",
+            city="Seattle",
+            postal_code="98101",
+            country_code="US",
+        ),
+        currency="USD",
+        status="DRAFT",
+        items=(),
+        subtotal=Decimal("0"),
+    )
+
+    results = ListOrdersHandler(repository).handle(ListOrdersQuery(limit=1))
+
+    assert len(results) == 1
+    assert results[0].order_id == order_id
+    assert results[0].items == ()
+    with pytest.raises(ValueError, match="between 1 and 100"):
+        ListOrdersHandler(repository).handle(ListOrdersQuery(limit=101))

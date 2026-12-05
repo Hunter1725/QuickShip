@@ -25,6 +25,19 @@ WORK_QUEUES = (
     "email-notifications",
     "audit-notifications",
 )
+_EVENT_MILESTONES = {
+    "OrderSubmitted": "PENDING_PAYMENT",
+    "PaymentAuthorized": "PAYMENT_AUTHORIZED",
+    "PaymentRejected": "PAYMENT_REJECTED",
+    "InventoryReserved": "INVENTORY_RESERVED",
+    "InventoryReservationFailed": "INVENTORY_FAILED",
+    "InventoryReleased": "INVENTORY_RELEASED",
+    "ShipmentCreated": "SHIPMENT_CREATED",
+    "ShipmentCreationFailed": "SHIPMENT_FAILED",
+    "PaymentRefunded": "PAYMENT_REFUNDED",
+    "OrderConfirmed": "CONFIRMED",
+    "OrderCancelled": "CANCELLED",
+}
 
 
 class WorkflowEngine:
@@ -301,9 +314,18 @@ class WorkflowEngine:
                     "traceparent": event["traceparent"],
                     "order_number": event["data"]["order_number"],
                     "items": event["data"]["items"],
+                    "milestones": ["DRAFT", "PENDING_PAYMENT"],
                     "last_event_id": event_id,
                 }
                 status = "PAYMENT_PENDING"
+        elif row is None and event_type == "OrderCancelled":
+            state = {
+                "correlation_id": event["correlation_id"],
+                "traceparent": event["traceparent"],
+                "milestones": ["DRAFT"],
+                "last_error": event["data"].get("reason", "Order cancelled"),
+            }
+            status = "CANCELLED"
         elif row is None:
             raise RuntimeError("Saga state is missing; OrderSubmitted must be processed first")
         elif event_type == "PaymentAuthorized":
@@ -357,6 +379,13 @@ class WorkflowEngine:
             status = "COMPLETED"
         elif event_type == "OrderCancelled":
             status = "CANCELLED"
+            state["last_error"] = event["data"].get("reason", "Order cancelled")
+
+        milestone = _EVENT_MILESTONES.get(event_type)
+        if milestone:
+            milestones = state.setdefault("milestones", ["DRAFT"])
+            if milestone not in milestones:
+                milestones.append(milestone)
 
         if callback:
             self._ordering(order_id, callback[0], callback[1], state, event_id)

@@ -28,6 +28,19 @@ class DjangoOrderReadRepository(OrderReadRepository):
         except OrderRecord.DoesNotExist:
             return None
 
+        return self._to_read_record(record)
+
+    def list_recent(self, *, limit: int = 50) -> tuple[OrderReadRecord, ...]:
+        """Return a bounded page of recent records without exposing ORM objects."""
+        records = (
+            OrderRecord.objects.using(self._using)
+            .order_by("-updated_at", "-created_at")
+            .prefetch_related("items")[:limit]
+        )
+        return tuple(self._to_read_record(record) for record in records)
+
+    @staticmethod
+    def _to_read_record(record: OrderRecord) -> OrderReadRecord:
         return OrderReadRecord(
             order_id=record.id,
             order_number=str(OrderNumber(record.order_number)),

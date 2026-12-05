@@ -18,6 +18,7 @@ From the repository root, create the backend environment file:
 ```sh
 cp backend/.env.example backend/.env
 cp payment/.env.example payment/.env
+cp frontend/.env.example frontend/.env
 python3.12 -m venv .venv
 source .venv/bin/activate
 ```
@@ -27,6 +28,7 @@ source .venv/bin/activate
 ```powershell
 Copy-Item backend/.env.example backend/.env
 Copy-Item payment/.env.example payment/.env
+Copy-Item frontend/.env.example frontend/.env
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
@@ -63,13 +65,15 @@ The migrations create the `orders`, `order_items`, and `outbox_messages` tables.
 
 ## Docker startup
 
-Compose starts Ordering and Payment with their separate PostgreSQL 16 databases, a publisher for each transactional outbox, and the local workflow adapter. Only the service and its own database share a database network. The workflow adapter can call service APIs but cannot reach either database. API, publisher, and workflow containers run as non-root users.
+Compose starts the React frontend, Ordering and Payment with their separate PostgreSQL 16 databases, a publisher for each transactional outbox, and the local workflow adapter. Only each service can reach its own database; the frontend has a separate API-only network. The workflow adapter can call service APIs but cannot reach either database. API, publisher, and workflow containers run as non-root users.
 
 ~~~sh
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up --build
 ~~~
 
 The command is the same in Windows PowerShell. Ordering is available on port 8000 and Payment on port 8001. Their PostgreSQL containers pass pg_isready checks before the APIs start. Payment PostgreSQL also publishes port 5433 for host-based service development.
+
+The frontend is available at `http://127.0.0.1:5173`. Nginx forwards its same-origin `/api/v1`, `/payment-api/api/v1`, and `/workflow` requests to the local services. The browser never needs a service credential or internal workflow token.
 
 ~~~sh
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down
@@ -159,6 +163,18 @@ docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.y
 
 The same command runs in PowerShell. `GET http://127.0.0.1:8020/resources` lists the local bus, queues, DLQs, topic, and subscriptions. Development controls are available under `/dev`; they are intended for local use only.
 
+## Frontend application
+
+The React, TypeScript, Vite, and Material UI app provides the Order board, draft creation and editing, submission, draft cancellation, payment status, a live processing timeline, failure explanations, and local-only failure scenario controls. It is available at `http://127.0.0.1:5173` when Compose is running. See [frontend/README.md](frontend/README.md) for host development, component tests, and Playwright browser flows.
+
+Run the browser-level happy path, payment rejection, and inventory-compensation flows against the local stack:
+
+~~~sh
+docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml --profile test run --build --rm frontend-e2e
+~~~
+
+The command works the same in Windows PowerShell. The frontend’s public `VITE_*` variables are URL paths and feature flags only; no secrets are placed in browser bundles. API requests use same-origin proxies, avoiding a browser CORS dependency.
+
 Run PostgreSQL integration tests in the Compose network without publishing the database port:
 
 ```sh
@@ -209,3 +225,7 @@ Phase 4 adds relational Django persistence for Orders and items, PostgreSQL opti
 Phase 5 adds the Ordering REST API, Problem Details errors, correlation IDs, and OpenAPI with Swagger UI. Development anonymous access is guarded by debug settings; production authentication and authorization are deferred.
 
 Phase 6 adds the Payment domain, application use cases, fake provider, independent PostgreSQL persistence and outgoing-event store, idempotent OrderSubmitted consumer handler, and FastAPI endpoints. The Payment and Ordering databases are isolated by separate Compose networks. No EventBridge, SQS, SNS, frontend, AWS deployment, or CI/CD is included.
+
+Phase 7 adds the replaceable local event bus, durable queues and DLQs, idempotent consumers, bounded retry/redrive, saga persistence and compensation, and local Inventory, Shipping, and Notification simulations.
+
+Phase 8 adds the separate responsive frontend, aligned typed API client, Order list query, Payment-by-Order read query, processing timeline, Payment status and failure explanations, and browser-level local fulfillment flows. AWS deployment, CI/CD, and Kubernetes remain deferred.

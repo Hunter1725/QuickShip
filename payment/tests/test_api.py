@@ -44,6 +44,19 @@ def test_get_payment_endpoint_returns_decimal_as_string_and_propagates_correlati
     assert response.headers["X-Correlation-ID"] == "payment-test-42"
 
 
+def test_get_payment_by_order_endpoint_returns_the_matching_payment() -> None:
+    client, store, provider = _client()
+    payment = ProcessOrderSubmitted(MemoryUnitOfWorkFactory(store), provider).handle(
+        order_submitted()
+    )
+
+    response = client.get(f"/api/v1/payments/by-order/{payment.order_id}")
+
+    assert response.status_code == 200
+    assert response.json()["payment_id"] == str(payment.payment_id)
+    assert response.json()["order_id"] == str(payment.order_id)
+
+
 def test_refund_endpoint_is_idempotent() -> None:
     client, store, provider = _client()
     payment = ProcessOrderSubmitted(MemoryUnitOfWorkFactory(store), provider).handle(

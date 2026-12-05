@@ -37,6 +37,7 @@ services:
     networks:
       - ordering-network
       - local-messaging-network
+      - frontend-network
 
   ordering-outbox-publisher:
     build:
@@ -104,6 +105,7 @@ services:
     networks:
       - payment-network
       - local-messaging-network
+      - frontend-network
 
   payment-outbox-publisher:
     build:
@@ -147,6 +149,7 @@ services:
       start_period: 5s
     networks:
       - local-messaging-network
+      - frontend-network
 
   workflow-test:
     profiles: ["test"]
@@ -156,6 +159,51 @@ services:
     volumes:
       - ../../workflow:/app
     command: ["python", "-m", "pytest", "tests", "-q"]
+
+  frontend:
+    build:
+      context: ../..
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_ORDERING_API_BASE_URL: ${VITE_ORDERING_API_BASE_URL:-/api/v1}
+        VITE_PAYMENT_API_BASE_URL: ${VITE_PAYMENT_API_BASE_URL:-/payment-api/api/v1}
+        VITE_WORKFLOW_API_BASE_URL: ${VITE_WORKFLOW_API_BASE_URL:-/workflow}
+        VITE_SHOW_DEV_CONTROLS: ${VITE_SHOW_DEV_CONTROLS:-true}
+    depends_on:
+      ordering:
+        condition: service_started
+      payment:
+        condition: service_healthy
+      local-workflow:
+        condition: service_healthy
+    ports:
+      - "5173:8080"
+    networks:
+      - frontend-network
+
+  frontend-e2e:
+    profiles: ["test"]
+    build:
+      context: ../..
+      dockerfile: frontend/e2e.Dockerfile
+    environment:
+      VITE_ORDERING_API_BASE_URL: /api/v1
+      VITE_PAYMENT_API_BASE_URL: /payment-api/api/v1
+      VITE_WORKFLOW_API_BASE_URL: /workflow
+      VITE_SHOW_DEV_CONTROLS: "true"
+      ORDERING_PROXY_TARGET: http://ordering:8000
+      PAYMENT_PROXY_TARGET: http://payment:8001
+      WORKFLOW_PROXY_TARGET: http://local-workflow:8020
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:4173
+    depends_on:
+      ordering:
+        condition: service_started
+      payment:
+        condition: service_healthy
+      local-workflow:
+        condition: service_healthy
+    networks:
+      - frontend-network
 
 volumes:
   postgres-data:
@@ -172,3 +220,5 @@ networks:
     name: quickship-payment-network
   local-messaging-network:
     name: quickship-local-messaging-network
+  frontend-network:
+    name: quickship-frontend-network

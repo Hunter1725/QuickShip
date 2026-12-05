@@ -189,6 +189,7 @@ def test_complete_workflow_and_compensations(setup, scenario, expected) -> None:
     saga = store.get_saga(order_id)
     assert saga is not None
     assert saga["status"] == expected
+    milestones = saga["state"]["milestones"]
     with store.connect() as db:
         reservations = db.execute(
             "SELECT COUNT(*) AS count FROM inventory_reservations WHERE order_id=?", (order_id,)
@@ -205,13 +206,19 @@ def test_complete_workflow_and_compensations(setup, scenario, expected) -> None:
             (order_id,),
         ).fetchone()["count"]
     if scenario == "payment":
+        assert "PAYMENT_REJECTED" in milestones
         assert reservations == 0 and shipment_count == 0 and services.refund_count == 0
         assert (order_id, "cancel") in services.order_actions
     elif scenario == "inventory":
+        assert "PAYMENT_AUTHORIZED" in milestones
+        assert "INVENTORY_FAILED" in milestones
         assert reservations == 0 and shipment_count == 0
         assert services.refund_count == 1
         assert (order_id, "cancel") in services.order_actions
     elif scenario == "shipping":
+        assert "INVENTORY_RESERVED" in milestones
+        assert "SHIPMENT_FAILED" in milestones
+        assert "INVENTORY_RELEASED" in milestones
         assert reservations == 1 and shipment_count == 0
         assert services.refund_count == 1
         assert (order_id, "cancel") in services.order_actions
@@ -223,6 +230,14 @@ def test_complete_workflow_and_compensations(setup, scenario, expected) -> None:
                 == 1
             )
     else:
+        assert milestones == [
+            "DRAFT",
+            "PENDING_PAYMENT",
+            "PAYMENT_AUTHORIZED",
+            "INVENTORY_RESERVED",
+            "SHIPMENT_CREATED",
+            "CONFIRMED",
+        ]
         assert reservations == 1 and shipment_count == 1
         assert notification_count == 1 and topic_count == 1
         assert (order_id, "payment-authorized") in services.order_actions
@@ -230,6 +245,21 @@ def test_complete_workflow_and_compensations(setup, scenario, expected) -> None:
         assert (order_id, "confirm") in services.order_actions
         assert store.queue_messages("email-notifications")[0]["status"] == "done"
         assert store.queue_messages("audit-notifications")[0]["status"] == "done"
+
+
+def test_direct_order_cancellation_creates_saga_explanation(setup) -> None:
+    store, _services, engine = setup
+    order_id = uuid4()
+    event = make_envelope("OrderCancelled", order_id, {"reason": "Customer changed plans"})
+
+    store.publish(event)
+    engine.tick()
+
+    saga = store.get_saga(str(order_id))
+    assert saga is not None
+    assert saga["status"] == "CANCELLED"
+    assert saga["state"]["last_error"] == "Customer changed plans"
+    assert saga["state"]["milestones"] == ["DRAFT", "CANCELLED"]
 
 
 def test_duplicate_order_submitted_has_one_payment_and_one_reservation(setup) -> None:

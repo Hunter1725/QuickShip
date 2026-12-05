@@ -22,3 +22,11 @@ class GetPayment:
             if payment is None:
                 raise PaymentNotFoundError(payment_id)
             return to_read_dto(payment)
+
+    def handle_by_order_id(self, order_id: UUID) -> PaymentReadDTO:
+        """Return the Payment owned by this service for one Order identifier."""
+        with self._unit_of_work_factory() as unit_of_work:
+            payment = unit_of_work.payments.get_by_order_id(order_id)
+            if payment is None:
+                raise PaymentNotFoundError(order_id)
+            return to_read_dto(payment)

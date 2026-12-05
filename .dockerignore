@@ -2,11 +2,14 @@
 .venv
 venv
 **/__pycache__
+**/node_modules
 **/.pytest_cache
 **/.mypy_cache
 **/.ruff_cache
 **/build
 **/dist
+**/playwright-report
+**/test-results
 **/*.egg-info
 **/.env
 **/*.py[cod]

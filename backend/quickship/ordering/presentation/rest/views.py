@@ -20,9 +20,11 @@ from quickship.ordering.application.handlers.add_order_item import AddOrderItemH
 from quickship.ordering.application.handlers.cancel_order import CancelOrderHandler
 from quickship.ordering.application.handlers.create_order import CreateOrderHandler
 from quickship.ordering.application.handlers.get_order import GetOrderHandler
+from quickship.ordering.application.handlers.list_orders import ListOrdersHandler
 from quickship.ordering.application.handlers.remove_order_item import RemoveOrderItemHandler
 from quickship.ordering.application.handlers.submit_order import SubmitOrderHandler
 from quickship.ordering.application.queries.get_order import GetOrderQuery
+from quickship.ordering.application.queries.list_orders import ListOrdersQuery
 from quickship.ordering.infrastructure.adapters.order_read_repository import (
     DjangoOrderReadRepository,
 )
@@ -34,6 +36,8 @@ from .serializers import (
     CancelOrderRequestSerializer,
     CreateOrderRequestSerializer,
     CreateOrderResponseSerializer,
+    OrderListQuerySerializer,
+    OrderListResponseSerializer,
     OrderResponseSerializer,
     ProblemDetailsSerializer,
 )
@@ -59,6 +63,21 @@ def _order_location(request: Request, order_id: UUID) -> str:
 
 class OrderCollectionView(APIView):
     """Create a draft order from customer and address snapshots."""
+
+    @extend_schema(
+        parameters=[OrderListQuerySerializer],
+        responses={200: OrderListResponseSerializer, **_ERROR_RESPONSES},
+        tags=["orders"],
+    )
+    def get(self, request: Request) -> Response:
+        """Return a bounded list of recent orders for the operations screen."""
+        serializer = OrderListQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        orders = ListOrdersHandler(DjangoOrderReadRepository()).handle(
+            ListOrdersQuery(limit=serializer.validated_data["limit"])
+        )
+        serialized = OrderResponseSerializer(orders, many=True).data
+        return Response({"count": len(serialized), "orders": serialized})
 
     @extend_schema(
         request=CreateOrderRequestSerializer,
