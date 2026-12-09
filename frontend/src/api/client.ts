@@ -12,6 +12,17 @@ const orderingBase = import.meta.env.VITE_ORDERING_API_BASE_URL || "/api/v1";
 const paymentBase = import.meta.env.VITE_PAYMENT_API_BASE_URL || "/payment-api/api/v1";
 const workflowBase = import.meta.env.VITE_WORKFLOW_API_BASE_URL || "/workflow";
 let accessTokenProvider: () => string | undefined = () => undefined;
+const clientCorrelationId = createTraceId();
+
+function createTraceId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+function createSpanId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+}
 
 export function setAccessTokenProvider(provider: () => string | undefined) {
   accessTokenProvider = provider;
@@ -33,6 +44,10 @@ export class ApiError extends Error {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
+  if (!headers.has("traceparent")) {
+    headers.set("traceparent", `00-${createTraceId()}-${createSpanId()}-01`);
+  }
+  if (!headers.has("X-Correlation-ID")) headers.set("X-Correlation-ID", clientCorrelationId);
   const accessToken = accessTokenProvider();
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   if (init?.body && !headers.has("Content-Type")) {

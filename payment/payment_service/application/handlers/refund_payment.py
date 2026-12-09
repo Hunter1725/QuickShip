@@ -4,6 +4,7 @@ from collections.abc import Callable
 from uuid import UUID
 
 from quickship_security.logging import contains_payment_card_data
+from quickship_security.observability import observe_provider
 
 from payment_service.application.dto.payment_read_dto import PaymentReadDTO
 from payment_service.application.exceptions import PaymentNotFoundError
@@ -55,7 +56,8 @@ class RefundPayment:
 
         if provider_reference is None:
             raise RuntimeError("Authorized Payment has no provider reference")
-        refund_reference = self._provider.refund(provider_reference, idempotency_key)
+        with observe_provider("refund"):
+            refund_reference = self._provider.refund(provider_reference, idempotency_key)
 
         with self._unit_of_work_factory() as unit_of_work:
             current = unit_of_work.payments.get_by_id(payment_id)

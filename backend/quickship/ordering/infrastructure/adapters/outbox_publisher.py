@@ -18,7 +18,16 @@ import django
 django.setup()
 
 from django.db import transaction  # noqa: E402
-from quickship_security.logging import install_secret_redaction  # noqa: E402
+from quickship_security.observability import (  # noqa: E402
+    OUTBOX_PUBLISH_DELAY,
+    causation_id_var,
+    configure_logging,
+    configure_telemetry,
+    correlation_id_var,
+    event_id_var,
+    order_id_var,
+    start_producer_span,
+)
 
 from quickship.ordering.infrastructure.adapters.outbox_repository import (  # noqa: E402
     DjangoOutboxRepository,
@@ -57,19 +66,28 @@ def publish(envelope: dict[str, object]) -> None:
     internal_token = os.environ.get("WORKFLOW_INTERNAL_TOKEN", "")
     if not internal_token:
         raise RuntimeError("WORKFLOW_INTERNAL_TOKEN is required for event publication")
-    body = json.dumps(envelope).encode("utf-8")
-    request = Request(
-        os.environ.get("LOCAL_EVENT_BUS_URL", "http://local-workflow:8020/events"),
-        data=body,
-        headers={
+    with start_producer_span("outbox.publish", str(envelope.get("traceparent", ""))) as span:
+        headers: dict[str, str] = {
             "Content-Type": "application/json",
             "X-QuickShip-Workflow-Token": internal_token,
-        },
-        method="POST",
-    )
-    with urlopen(request, timeout=5) as response:
-        if response.status not in (200, 202):
-            raise RuntimeError(f"Local bus returned HTTP {response.status}")
+            "X-Correlation-ID": str(envelope.get("correlation_id", "")),
+            "X-Causation-ID": str(envelope.get("causation_id", "") or ""),
+        }
+        from opentelemetry import propagate
+
+        propagate.inject(headers)
+        envelope["traceparent"] = headers.get("traceparent", str(envelope["traceparent"]))
+        request = Request(
+            os.environ.get("LOCAL_EVENT_BUS_URL", "http://local-workflow:8020/events"),
+            data=json.dumps(envelope).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urlopen(request, timeout=5) as response:
+            span.set_attribute("messaging.destination.name", "quickship-event-bus")
+            span.set_attribute("messaging.message.id", str(envelope.get("event_id", "")))
+            if response.status not in (200, 202):
+                raise RuntimeError(f"Local bus returned HTTP {response.status}")
 
 
 def run_once() -> int:
@@ -79,27 +97,35 @@ def run_once() -> int:
         records = repository.get_unpublished_batch(50, max_attempts=8)
         for record in records:
             try:
-                publish(envelope_for(record))
+                envelope = envelope_for(record)
+                correlation_token = correlation_id_var.set(str(envelope["correlation_id"]))
+                causation_token = causation_id_var.set(str(envelope.get("causation_id") or ""))
+                order_token = order_id_var.set(str(envelope["aggregate_id"]))
+                event_token = event_id_var.set(str(envelope["event_id"]))
+                try:
+                    publish(envelope)
+                finally:
+                    correlation_id_var.reset(correlation_token)
+                    causation_id_var.reset(causation_token)
+                    order_id_var.reset(order_token)
+                    event_id_var.reset(event_token)
                 repository.mark_published(record.id, datetime.now(UTC))
-                sent += 1
-            except (HTTPError, URLError, TimeoutError, ValueError, RuntimeError) as error:
-                repository.mark_failed(record.id, str(error))
-                logger.error(
-                    json.dumps(
-                        {
-                            "message": "outbox publish failed",
-                            "event_id": str(record.id),
-                            "error": str(error),
-                        },
-                        sort_keys=True,
+                OUTBOX_PUBLISH_DELAY.labels("ordering").observe(
+                    max(
+                        0.0,
+                        (datetime.now(UTC) - record.occurred_at.astimezone(UTC)).total_seconds(),
                     )
                 )
+                sent += 1
+            except (HTTPError, URLError, TimeoutError, ValueError, RuntimeError) as error:
+                repository.mark_failed(record.id, type(error).__name__)
+                logger.error("outbox publish failed", extra={"error_code": type(error).__name__})
     return sent
 
 
 def main() -> None:
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
-    install_secret_redaction()
+    configure_telemetry("quickship-ordering-outbox")
+    configure_logging("quickship-ordering-outbox")
     while True:
         try:
             count = run_once()

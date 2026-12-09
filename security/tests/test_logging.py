@@ -18,7 +18,9 @@ def test_bearer_jwt_and_secret_assignments_are_redacted() -> None:
 
 
 def test_filter_redacts_interpolated_log_arguments() -> None:
-    record = logging.LogRecord("test", logging.INFO, "test.py", 1, "Bearer %s", ("secret.jwt.sig",), None)
+    record = logging.LogRecord(
+        "test", logging.INFO, "test.py", 1, "Bearer %s", ("secret.jwt.sig",), None
+    )
     assert SecretRedactionFilter().filter(record)
     assert "secret.jwt.sig" not in record.getMessage()
 
@@ -34,5 +36,7 @@ def test_payment_card_numbers_and_cvv_are_detected_and_redacted() -> None:
 def test_environment_secret_provider_fails_closed() -> None:
     from quickship_security.secrets import EnvironmentSecretsProvider
 
-    provider = EnvironmentSecretsProvider({"QUICKSHIP_SECRET_DJANGO_SECRET_KEY": "local-test-value"})
+    provider = EnvironmentSecretsProvider(
+        {"QUICKSHIP_SECRET_DJANGO_SECRET_KEY": "local-test-value"}
+    )
     assert provider.get_secret("django-secret-key") == "local-test-value"

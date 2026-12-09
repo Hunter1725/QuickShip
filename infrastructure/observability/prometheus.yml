@@ -1,0 +1,22 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    environment: local
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: ordering
+    metrics_path: /metrics
+    static_configs:
+      - targets: [ordering:8000]
+  - job_name: payment
+    metrics_path: /metrics
+    static_configs:
+      - targets: [payment:8001]
+  - job_name: local-workflow
+    metrics_path: /metrics
+    static_configs:
+      - targets: [local-workflow:8020]

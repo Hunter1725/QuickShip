@@ -9,6 +9,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from quickship_security.observability import DLQ_COUNT, QUEUE_DEPTH, QUEUE_OLDEST_AGE
+
 from .resources import DLQ_SOURCES, QUEUES, ROUTES
 
 
@@ -154,6 +156,42 @@ class LocalStore:
                 "ORDER BY resource_type, resource_name"
             ).fetchall()
             return [dict(row) for row in rows]
+
+    def update_metrics(self) -> None:
+        """Refresh pending, oldest-message and DLQ gauges from durable local queue rows."""
+        grouped: dict[str, list[tuple[str, str]]] = {}
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT queue_name, status, envelope FROM queue_messages "
+                "WHERE status IN ('pending', 'processing')"
+            ).fetchall()
+            dead_rows = db.execute(
+                "SELECT queue_name, COUNT(*) AS count FROM queue_messages "
+                "WHERE status='pending' GROUP BY queue_name"
+            ).fetchall()
+        for row in rows:
+            grouped.setdefault(str(row["queue_name"]), []).append(
+                (str(row["status"]), str(row["envelope"]))
+            )
+        for queue_name, dlq_name in QUEUES.items():
+            messages = grouped.get(queue_name, [])
+            QUEUE_DEPTH.labels(queue_name).set(len(messages))
+            ages = []
+            for _, envelope_text in messages:
+                try:
+                    occurred_at = datetime.fromisoformat(
+                        json.loads(envelope_text)["occurred_at"].replace("Z", "+00:00")
+                    )
+                    if occurred_at.tzinfo is None:
+                        occurred_at = occurred_at.replace(tzinfo=UTC)
+                    ages.append(max(0.0, (utc_now() - occurred_at).total_seconds()))
+                except (ValueError, KeyError, TypeError):
+                    continue
+            QUEUE_OLDEST_AGE.labels(queue_name).set(max(ages, default=0.0))
+            dlq_count = next(
+                (int(row["count"]) for row in dead_rows if row["queue_name"] == dlq_name), 0
+            )
+            DLQ_COUNT.labels(dlq_name).set(dlq_count)
 
     def publish(self, envelope: dict[str, Any], *, validate: bool = True) -> bool:
         from .envelope import validate_envelope

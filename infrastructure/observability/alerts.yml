@@ -1,0 +1,90 @@
+groups:
+  - name: quickship-reliability
+    rules:
+      - alert: QuickShipDeadLetterMessages
+        expr: sum(quickship_dlq_messages) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Messages are waiting in a QuickShip dead-letter queue
+
+      - alert: QuickShipOutboxOlderThanSLO
+        expr: max(quickship_outbox_oldest_unpublished_age_seconds) > 60
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: An unpublished outbox event is older than 60 seconds
+
+      - alert: QuickShipOutboxPublicationSlo
+        expr: histogram_quantile(0.99, sum by (service, le) (rate(quickship_outbox_publish_delay_seconds_bucket[30m]))) > 60
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Fewer than 99 percent of sampled outbox publications met 60 seconds
+
+      - alert: QuickShipQueueMessageTooOld
+        expr: max(quickship_queue_oldest_message_age_seconds) > 120
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: A local queue message is older than 120 seconds
+
+      - alert: QuickShipApi5xxRateHigh
+        expr: sum(rate(quickship_http_errors_total[5m])) / clamp_min(sum(rate(quickship_http_requests_total[5m])), 1) > 0.02
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: API 5xx response ratio exceeded 2 percent
+
+      - alert: QuickShipGetOrderP95High
+        expr: histogram_quantile(0.95, sum by (le) (rate(quickship_http_request_duration_seconds_bucket{route="/api/v1/orders/{order_id}",method="GET"}[10m]))) > 0.3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: GET order p95 latency exceeded 300 ms
+
+      - alert: QuickShipSubmitOrderP95High
+        expr: histogram_quantile(0.95, sum by (le) (rate(quickship_http_request_duration_seconds_bucket{route="/api/v1/orders/{order_id}/submit",method="POST"}[10m]))) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Submit order p95 latency exceeded 500 ms
+
+      - alert: QuickShipPaymentEventP95High
+        expr: histogram_quantile(0.95, sum by (le) (rate(quickship_payment_event_processing_duration_seconds_bucket[10m]))) > 10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Payment event processing p95 exceeded 10 seconds
+
+      - alert: QuickShipSagaTimeout
+        expr: increase(quickship_saga_failures_total{reason="timeout"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: An Order saga timed out
+
+      - alert: QuickShipDatabaseConnectionsNearLimit
+        expr: quickship_db_connections / clamp_min(quickship_db_connection_limit, 1) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Database connection usage exceeded 80 percent of configured pool capacity
+
+      - alert: QuickShipPaymentProviderErrorRate
+        expr: sum(rate(quickship_provider_errors_total[5m])) / clamp_min(sum(rate(quickship_provider_request_duration_seconds_count[5m])), 1) > 0.02
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Payment provider error rate exceeded 2 percent

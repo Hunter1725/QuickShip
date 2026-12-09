@@ -1,6 +1,49 @@
 name: quickship
 
 services:
+  jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+    networks:
+      - observability-network
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    volumes:
+      - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - observability-network
+      - ordering-network
+      - payment-network
+      - local-messaging-network
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in backend/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - observability-network
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.2
     command: ["start-dev", "--import-realm", "--http-port=8080", "--hostname-strict=false"]
@@ -58,6 +101,8 @@ services:
     env_file:
       - ../../backend/.env
     environment:
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-local}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
       DATABASE_URL: postgresql://${POSTGRES_USER:-quickship}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}@ordering-db:5432/${POSTGRES_DB:-quickship}
       CACHE_URL: redis://redis:6379/1
       ORDER_READ_CACHE_TTL_SECONDS: ${ORDER_READ_CACHE_TTL_SECONDS:-60}
@@ -77,6 +122,7 @@ services:
       - ordering-network
       - local-messaging-network
       - frontend-network
+      - observability-network
 
   ordering-outbox-publisher:
     build:
@@ -85,6 +131,8 @@ services:
     env_file:
       - ../../backend/.env
     environment:
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-local}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
       DATABASE_URL: postgresql://${POSTGRES_USER:-quickship}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}@ordering-db:5432/${POSTGRES_DB:-quickship}
       LOCAL_EVENT_BUS_URL: http://local-workflow:8020/events
       WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:?Set WORKFLOW_INTERNAL_TOKEN in backend/.env}
@@ -96,6 +144,7 @@ services:
     networks:
       - ordering-network
       - local-messaging-network
+      - observability-network
 
   payment-db:
     image: postgres:16
@@ -121,6 +170,8 @@ services:
       context: ../..
       dockerfile: infrastructure/docker/payment.Dockerfile
     environment:
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-local}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
       PAYMENT_DATABASE_URL: postgresql+psycopg://quickship_payment:${PAYMENT_POSTGRES_PASSWORD:?Set PAYMENT_POSTGRES_PASSWORD in backend/.env}@payment-db:5432/quickship_payment
       PAYMENT_PROVIDER_SCENARIO: ${PAYMENT_PROVIDER_SCENARIO:-approve}
       WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:?Set WORKFLOW_INTERNAL_TOKEN in backend/.env}
@@ -149,12 +200,15 @@ services:
       - payment-network
       - local-messaging-network
       - frontend-network
+      - observability-network
 
   payment-outbox-publisher:
     build:
       context: ../..
       dockerfile: infrastructure/docker/payment.Dockerfile
     environment:
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-local}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
       PAYMENT_DATABASE_URL: postgresql+psycopg://quickship_payment:${PAYMENT_POSTGRES_PASSWORD:?Set PAYMENT_POSTGRES_PASSWORD in backend/.env}@payment-db:5432/quickship_payment
       LOCAL_EVENT_BUS_URL: http://local-workflow:8020/events
       WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:?Set WORKFLOW_INTERNAL_TOKEN in backend/.env}
@@ -166,12 +220,15 @@ services:
     networks:
       - payment-network
       - local-messaging-network
+      - observability-network
 
   local-workflow:
     build:
       context: ../..
       dockerfile: infrastructure/docker/workflow.Dockerfile
     environment:
+      APP_ENVIRONMENT: ${APP_ENVIRONMENT:-local}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
       LOCAL_WORKFLOW_DB: /data/local-workflow.sqlite3
       LOCAL_MAX_ATTEMPTS: ${LOCAL_MAX_ATTEMPTS:-3}
       SAGA_TIMEOUT_SECONDS: ${SAGA_TIMEOUT_SECONDS:-300}
@@ -197,6 +254,7 @@ services:
     networks:
       - local-messaging-network
       - frontend-network
+      - observability-network
 
   workflow-test:
     profiles: ["test"]
@@ -273,6 +331,10 @@ volumes:
     name: quickship-local-workflow-data
   keycloak-data:
     name: quickship-keycloak-data
+  prometheus-data:
+    name: quickship-prometheus-data
+  grafana-data:
+    name: quickship-grafana-data
 
 networks:
   ordering-network:
@@ -283,3 +345,5 @@ networks:
     name: quickship-local-messaging-network
   frontend-network:
     name: quickship-frontend-network
+  observability-network:
+    name: quickship-observability-network

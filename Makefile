@@ -1,7 +1,7 @@
 PYTHON ?= python
 COMPOSE_FILE := infrastructure/docker/docker-compose.yml
 
-.PHONY: install install-payment install-workflow install-security install-security-tools install-all run run-payment run-workflow test test-domain test-application test-postgres test-payment test-payment-postgres test-workflow test-security lint lint-payment lint-workflow type-check type-check-payment migrate openapi docker-up docker-down docker-test-postgres docker-test-payment docker-test-payment-postgres docker-test-workflow docker-openapi security-bandit security-semgrep security-pip-audit security-trivy-fs security-trivy-images security-gitleaks security-zap
+.PHONY: install install-payment install-workflow install-security install-security-tools install-all run run-payment run-workflow test test-domain test-application test-postgres test-payment test-payment-postgres test-workflow test-security lint lint-payment lint-workflow lint-security type-check type-check-payment type-check-workflow migrate openapi docker-up docker-down docker-test-postgres docker-test-payment docker-test-payment-postgres docker-test-workflow docker-openapi observability-validate security-bandit security-semgrep security-pip-audit security-trivy-fs security-trivy-images security-gitleaks security-zap
 
 install: install-security
 	$(PYTHON) -m pip install -e "./backend[dev]"
@@ -93,11 +93,18 @@ lint-workflow:
 	$(PYTHON) -m ruff check --config workflow/pyproject.toml workflow/local_workflow workflow/tests
 	$(PYTHON) -m ruff format --check --config workflow/pyproject.toml workflow/local_workflow workflow/tests
 
+lint-security:
+	$(PYTHON) -m ruff check security
+	$(PYTHON) -m ruff format --check security
+
 type-check:
 	$(PYTHON) -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/quickship backend/shared backend/manage.py
 
 type-check-payment:
 	$(PYTHON) -m mypy --config-file payment/pyproject.toml payment/payment_service
+
+type-check-workflow:
+	$(PYTHON) -m mypy --config-file workflow/pyproject.toml workflow/local_workflow
 
 migrate:
 	$(PYTHON) backend/manage.py migrate
@@ -126,3 +133,6 @@ docker-test-workflow:
 docker-openapi:
 	docker compose --env-file backend/.env -f $(COMPOSE_FILE) exec -T ordering python manage.py spectacular --file /tmp/quickship-openapi.yaml --validate
 	docker compose --env-file backend/.env -f $(COMPOSE_FILE) cp ordering:/tmp/quickship-openapi.yaml docs/api/openapi.yaml
+
+observability-validate:
+	docker run --rm --entrypoint /bin/promtool -v "$(CURDIR)/infrastructure/observability:/etc/prometheus:ro" prom/prometheus:v3.1.0 check rules /etc/prometheus/alerts.yml

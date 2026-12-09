@@ -1,0 +1,21 @@
+{
+  "id": null,
+  "uid": "quickship-overview",
+  "title": "QuickShip Reliability Overview",
+  "tags": ["quickship", "local"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "HTTP requests / second", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}, "targets": [{"expr": "sum by (service) (rate(quickship_http_requests_total[5m]))", "legendFormat": "{{service}}"}]},
+    {"id": 2, "type": "timeseries", "title": "HTTP p95 latency", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}, "targets": [{"expr": "histogram_quantile(0.95, sum by (service, le) (rate(quickship_http_request_duration_seconds_bucket[5m])))", "legendFormat": "{{service}}"}]},
+    {"id": 3, "type": "timeseries", "title": "Outbox unpublished / oldest age", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}, "targets": [{"expr": "quickship_outbox_unpublished", "legendFormat": "{{service}} pending"}, {"expr": "quickship_outbox_oldest_unpublished_age_seconds", "legendFormat": "{{service}} oldest age (s)"}]},
+    {"id": 4, "type": "timeseries", "title": "Queue depth and oldest message", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}, "targets": [{"expr": "quickship_queue_depth", "legendFormat": "{{queue}} depth"}, {"expr": "quickship_queue_oldest_message_age_seconds", "legendFormat": "{{queue}} oldest (s)"}]},
+    {"id": 5, "type": "stat", "title": "DLQ messages", "gridPos": {"h": 5, "w": 6, "x": 0, "y": 16}, "targets": [{"expr": "sum(quickship_dlq_messages)"}]},
+    {"id": 6, "type": "timeseries", "title": "Saga outcomes", "gridPos": {"h": 8, "w": 9, "x": 6, "y": 16}, "targets": [{"expr": "increase(quickship_saga_completions_total[1h])", "legendFormat": "completed"}, {"expr": "sum by (reason) (increase(quickship_saga_failures_total[1h]))", "legendFormat": "failed {{reason}}"}]},
+    {"id": 7, "type": "timeseries", "title": "Payment provider latency and errors", "gridPos": {"h": 8, "w": 9, "x": 15, "y": 16}, "targets": [{"expr": "histogram_quantile(0.95, sum by (operation, le) (rate(quickship_provider_request_duration_seconds_bucket[5m])))", "legendFormat": "{{operation}} p95"}, {"expr": "sum by (operation) (rate(quickship_provider_errors_total[5m]))", "legendFormat": "{{operation}} errors/s"}]},
+    {"id": 8, "type": "timeseries", "title": "Redis hit ratio", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24}, "targets": [{"expr": "sum(rate(quickship_redis_requests_total{result=\"hit\"}[5m])) / clamp_min(sum(rate(quickship_redis_requests_total{result=~\"hit|miss\"}[5m])), 1)", "legendFormat": "hit ratio"}]},
+    {"id": 9, "type": "timeseries", "title": "Database connection utilization", "gridPos": {"h": 8, "w": 12, "x": 12, "y": 24}, "targets": [{"expr": "quickship_db_connections / clamp_min(quickship_db_connection_limit, 1)", "legendFormat": "{{service}} utilization"}]}
+  ]
+}

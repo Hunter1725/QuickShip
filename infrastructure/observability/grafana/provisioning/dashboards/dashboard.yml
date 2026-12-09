@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: QuickShip
+    orgId: 1
+    folder: QuickShip
+    type: file
+    disableDeletion: true
+    editable: true
+    options:
+      path: /etc/grafana/provisioning/dashboards

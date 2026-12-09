@@ -5,6 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from dotenv import load_dotenv
+from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -22,7 +23,9 @@ def database_url() -> str:
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
     """Build the Payment-owned database engine lazily."""
-    return create_engine(database_url(), pool_pre_ping=True)
+    engine = create_engine(database_url(), pool_pre_ping=True)
+    SQLAlchemyInstrumentor().instrument(engine=engine)
+    return engine
 
 
 @lru_cache(maxsize=1)

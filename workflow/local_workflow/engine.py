@@ -11,6 +11,16 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+from opentelemetry import propagate
+from quickship_security.observability import (
+    SAGA_COMPLETIONS,
+    SAGA_FAILURES,
+    causation_id_var,
+    correlation_id_var,
+    event_id_var,
+    order_id_var,
+    start_consumer_span,
+)
 
 from .envelope import make_envelope, validate_envelope
 from .store import LocalStore, utc_now
@@ -80,37 +90,37 @@ class WorkflowEngine:
         if message is None:
             return False
         envelope = message["envelope"]
+        correlation_token = correlation_id_var.set(str(envelope.get("correlation_id", "")))
+        causation_token = causation_id_var.set(str(envelope.get("causation_id") or ""))
+        order_token = order_id_var.set(str(envelope.get("aggregate_id", "")))
+        event_token = event_id_var.set(str(envelope.get("event_id", "")))
         try:
-            validate_envelope(envelope)
-            self._dispatch(queue_name, envelope)
-        except Exception as error:
-            is_dlq = self.store.fail(queue_name, message["message_id"], str(error))
-            logger.warning(
-                json.dumps(
-                    {
-                        "message": "consumer failed",
-                        "queue": queue_name,
-                        "event_id": envelope.get("event_id"),
-                        "attempt": message["receive_count"] + 1,
-                        "dead_lettered": is_dlq,
-                        "error": str(error),
-                    },
-                    sort_keys=True,
-                )
-            )
-            return True
-        self.store.complete(message["message_id"])
-        logger.info(
-            json.dumps(
-                {
-                    "message": "consumer completed",
-                    "queue": queue_name,
-                    "event_id": envelope["event_id"],
-                },
-                sort_keys=True,
-            )
-        )
-        return True
+            with start_consumer_span(
+                f"{queue_name} process", str(envelope.get("traceparent", ""))
+            ) as span:
+                span.set_attribute("messaging.destination.name", queue_name)
+                span.set_attribute("messaging.message.id", str(envelope.get("event_id", "")))
+                span.set_attribute("quickship.order_id", str(envelope.get("aggregate_id", "")))
+                try:
+                    validate_envelope(envelope)
+                    self._dispatch(queue_name, envelope)
+                except Exception as error:
+                    is_dlq = self.store.fail(queue_name, message["message_id"], str(error))
+                    logger.warning(
+                        "consumer failed",
+                        extra={"error_code": type(error).__name__},
+                    )
+                    if is_dlq:
+                        span.set_attribute("messaging.message.dead_lettered", True)
+                    return True
+                self.store.complete(message["message_id"])
+                logger.info("consumer completed")
+                return True
+        finally:
+            correlation_id_var.reset(correlation_token)
+            causation_id_var.reset(causation_token)
+            order_id_var.reset(order_token)
+            event_id_var.reset(event_token)
 
     def expire_sagas(self) -> int:
         expired = 0
@@ -515,26 +525,40 @@ class WorkflowEngine:
             data,
             correlation_id=UUID(state.get("correlation_id", order_id)),
             causation_id=UUID(causation_id),
-            traceparent=state.get("traceparent"),
+            traceparent=self._current_traceparent() or state.get("traceparent"),
         )
 
     @staticmethod
     def _derived(event_type: str, cause: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+        carrier: dict[str, str] = {}
+        propagate.inject(carrier)
         return make_envelope(
             event_type,
             UUID(cause["aggregate_id"]),
             data,
             correlation_id=UUID(cause["correlation_id"]),
             causation_id=UUID(cause["event_id"]),
-            traceparent=cause["traceparent"],
+            traceparent=carrier.get("traceparent", cause["traceparent"]),
         )
+
+    @staticmethod
+    def _current_traceparent() -> str | None:
+        carrier: dict[str, str] = {}
+        propagate.inject(carrier)
+        return carrier.get("traceparent")
 
     def _deadline(self) -> str:
         return (utc_now() + timedelta(seconds=self.saga_timeout_seconds)).isoformat()
 
     @staticmethod
     def _internal_headers() -> dict[str, str]:
-        return {"X-QuickShip-Workflow-Token": os.environ.get("WORKFLOW_INTERNAL_TOKEN", "")}
+        headers = {
+            "X-QuickShip-Workflow-Token": os.environ.get("WORKFLOW_INTERNAL_TOKEN", ""),
+            "X-Correlation-ID": correlation_id_var.get(),
+            "X-Causation-ID": causation_id_var.get(),
+        }
+        propagate.inject(headers)
+        return headers
 
     @staticmethod
     def _write_saga(
@@ -544,6 +568,15 @@ class WorkflowEngine:
         state: dict[str, Any],
         deadline: str,
     ) -> None:
+        prior = db.execute("SELECT status FROM sagas WHERE order_id=?", (order_id,)).fetchone()
+        previous_status = str(prior["status"]) if prior else ""
+        if status == "COMPLETED" and previous_status != "COMPLETED":
+            SAGA_COMPLETIONS.inc()
+        if status in {"CANCELLED", "TIMED_OUT"} and previous_status not in {
+            "CANCELLED",
+            "TIMED_OUT",
+        }:
+            SAGA_FAILURES.labels("timeout" if status == "TIMED_OUT" else "cancelled").inc()
         now = utc_now().isoformat()
         db.execute(
             "INSERT INTO sagas(order_id, status, state, deadline_at, updated_at) "

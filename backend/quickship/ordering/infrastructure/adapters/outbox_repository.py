@@ -6,6 +6,7 @@ from uuid import UUID
 from django.db import connections
 from django.db.models import F, QuerySet
 from django.utils import timezone
+from quickship_security.observability import current_traceparent
 
 from quickship.ordering.domain.events.base import DomainEvent
 from quickship.ordering.domain.events.order_events import (
@@ -52,8 +53,9 @@ class DjangoOutboxRepository:
             payload["correlation_id"] = str(correlation_id)
         if causation_id is not None:
             payload["causation_id"] = str(causation_id)
-        if traceparent is not None:
-            payload["traceparent"] = traceparent
+        current_trace = current_traceparent(traceparent)
+        if current_trace is not None:
+            payload["traceparent"] = current_trace
         OutboxMessageRecord.objects.using(self._using).create(
             id=event.event_id,
             aggregate_id=event.aggregate_id,

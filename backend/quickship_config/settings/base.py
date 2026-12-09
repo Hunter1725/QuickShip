@@ -111,9 +111,19 @@ LOGGING = {
         "console": {
             "class": "logging.StreamHandler",
             "filters": ["redact_secrets"],
+            "formatter": "quickship_json",
+        },
+    },
+    "formatters": {
+        "quickship_json": {
+            "()": "quickship_security.observability.StructuredLogFormatter",
+            "service": "quickship-ordering",
         },
     },
     "root": {"handlers": ["console"], "level": env.str("LOG_LEVEL", default="INFO")},
+    "loggers": {
+        "django.server": {"handlers": ["console"], "level": "INFO", "propagate": False},
+    },
 }
 
 CACHES = {

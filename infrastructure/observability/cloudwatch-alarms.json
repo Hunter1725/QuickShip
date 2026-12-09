@@ -1,0 +1,13 @@
+{
+  "namespace": "QuickShip/LocalAndProduction",
+  "alarms": [
+    {"name": "QuickShip-DLQ-NonZero", "metric": "DeadLetterMessages", "statistic": "Maximum", "periodSeconds": 60, "evaluationPeriods": 1, "comparison": "GreaterThanThreshold", "threshold": 0},
+    {"name": "QuickShip-Outbox-Age", "metric": "OldestUnpublishedOutboxAgeSeconds", "statistic": "Maximum", "periodSeconds": 60, "evaluationPeriods": 1, "comparison": "GreaterThanThreshold", "threshold": 60},
+    {"name": "QuickShip-Queue-Message-Age", "metric": "OldestQueueMessageAgeSeconds", "statistic": "Maximum", "periodSeconds": 60, "evaluationPeriods": 2, "comparison": "GreaterThanThreshold", "threshold": 120},
+    {"name": "QuickShip-API-5xx-Rate", "metric": "Api5xxPercent", "statistic": "Average", "periodSeconds": 60, "evaluationPeriods": 5, "comparison": "GreaterThanThreshold", "threshold": 2},
+    {"name": "QuickShip-GET-Order-P95", "metric": "GetOrderP95Milliseconds", "statistic": "Average", "periodSeconds": 60, "evaluationPeriods": 10, "comparison": "GreaterThanThreshold", "threshold": 300},
+    {"name": "QuickShip-Submit-Order-P95", "metric": "SubmitOrderP95Milliseconds", "statistic": "Average", "periodSeconds": 60, "evaluationPeriods": 10, "comparison": "GreaterThanThreshold", "threshold": 500},
+    {"name": "QuickShip-Saga-Timeout", "metric": "SagaTimeoutCount", "statistic": "Sum", "periodSeconds": 60, "evaluationPeriods": 1, "comparison": "GreaterThanThreshold", "threshold": 0},
+    {"name": "QuickShip-Database-Connection-Utilization", "metric": "DatabaseConnectionPercent", "statistic": "Maximum", "periodSeconds": 60, "evaluationPeriods": 5, "comparison": "GreaterThanThreshold", "threshold": 80}
+  ]
+}

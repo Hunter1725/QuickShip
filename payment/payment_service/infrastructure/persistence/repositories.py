@@ -4,6 +4,7 @@ from datetime import UTC
 from uuid import UUID, uuid4
 
 from quickship_security.logging import redact_sensitive_text
+from quickship_security.observability import current_traceparent
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -161,7 +162,7 @@ class SqlAlchemyOutgoingEventRepository:
                         "data": data,
                         "correlation_id": str(correlation_id or event.aggregate_id),
                         "causation_id": str(causation_id) if causation_id else None,
-                        "traceparent": traceparent,
+                        "traceparent": current_traceparent(traceparent),
                     },
                 )
             )

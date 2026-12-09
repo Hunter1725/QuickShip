@@ -5,6 +5,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.core.cache import cache
+from quickship_security.observability import REDIS_REQUESTS
 
 from quickship.ordering.application.dto.order_read_dto import OrderReadDTO
 from quickship.ordering.application.ports.order_read_cache import OrderReadCache
@@ -37,7 +38,9 @@ class DjangoOrderReadCache(OrderReadCache):
             return None
 
         if isinstance(value, OrderReadDTO):
+            REDIS_REQUESTS.labels("hit").inc()
             return value
+        REDIS_REQUESTS.labels("miss").inc()
         return None
 
     def set(self, order_id: UUID, order: OrderReadDTO) -> None:
@@ -48,6 +51,7 @@ class DjangoOrderReadCache(OrderReadCache):
                 timeout=settings.ORDER_READ_CACHE_TTL_SECONDS,
             )
         except Exception:
+            REDIS_REQUESTS.labels("error").inc()
             logger.warning(
                 "order_read_cache_unavailable",
                 extra={"operation": "set", "order_id": str(order_id)},

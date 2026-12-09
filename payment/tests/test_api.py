@@ -56,6 +56,15 @@ def test_get_payment_endpoint_returns_decimal_as_string_and_propagates_correlati
     assert response.headers["X-Correlation-ID"] == "payment-test-42"
 
 
+def test_metrics_endpoint_is_scrapable_without_an_access_token() -> None:
+    client, _store, _provider = _client(scopes=None)
+
+    response = client.get("/metrics")
+
+    assert response.status_code == 200
+    assert "quickship_http_requests_total" in response.text
+
+
 def test_get_payment_by_order_endpoint_returns_the_matching_payment() -> None:
     client, store, provider = _client()
     payment = ProcessOrderSubmitted(MemoryUnitOfWorkFactory(store), provider).handle(

@@ -48,6 +48,8 @@ On Windows, use the same pip commands after activating the virtual environment. 
 
 The Ordering development environment uses PostgreSQL on its private Compose network. Payment has a separate PostgreSQL database, published on host port 5433 for local Payment development. Service-specific environment settings are documented in `backend/.env.example` and `payment/.env.example`.
 
+For Phase 11 dashboards, make sure `backend/.env` contains a locally chosen `GRAFANA_ADMIN_PASSWORD` (the value from a fresh `.env.example` is a placeholder and should be replaced).
+
 ## Local startup
 
 Start PostgreSQL and Redis locally, then run migrations and Django from the repository root:
@@ -77,6 +79,8 @@ docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.y
 The command is the same in Windows PowerShell. Ordering is available on port 8000 and Payment on port 8001. Their PostgreSQL containers pass pg_isready checks before the APIs start. Payment PostgreSQL also publishes port 5433 for host-based service development.
 
 The frontend is available at `http://127.0.0.1:5173`; local Keycloak is at `http://127.0.0.1:8081`. Sign in as `quickship-operator`; use the `QUICKSHIP_DEMO_PASSWORD` value in your ignored `backend/.env`. The local account has all four development permissions so the saga controls can be tried. Nginx forwards same-origin API requests, and the browser uses a public OIDC client without a client secret. The browser never receives the internal workflow token.
+
+Phase 11 also starts Prometheus, Grafana, and Jaeger. Set a local `GRAFANA_ADMIN_PASSWORD` in `backend/.env` before Compose startup. Open Prometheus at `http://localhost:9090`, Grafana at `http://localhost:3000`, and Jaeger at `http://localhost:16686`. The provisioning dashboard and alert rules are under `infrastructure/observability`. Follow [docs/operations/tracing-an-order.md](docs/operations/tracing-an-order.md) to search the event flow by correlation ID.
 
 ~~~sh
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down

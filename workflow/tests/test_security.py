@@ -40,6 +40,16 @@ def test_missing_token_is_rejected_for_redrive(tmp_path: Path) -> None:
     assert response.status_code == 401
 
 
+def test_metrics_endpoint_refreshes_local_queue_gauges(tmp_path: Path) -> None:
+    client, _store = _client(tmp_path / "metrics.sqlite3", scopes=None)
+
+    response = client.get("/metrics")
+
+    assert response.status_code == 200
+    assert "quickship_queue_depth" in response.text
+    assert "quickship_dlq_messages" in response.text
+
+
 def test_authorized_redrive_requires_scope_and_reason_and_records_actor(tmp_path: Path) -> None:
     denied, store = _client(tmp_path / "denied.sqlite3", frozenset({"orders:read"}))
     _add_dlq_message(store)

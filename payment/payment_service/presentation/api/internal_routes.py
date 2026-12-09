@@ -2,6 +2,7 @@
 
 import hmac
 import os
+import time
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any
@@ -10,6 +11,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from quickship_security.logging import contains_payment_card_data
+from quickship_security.observability import (
+    PAYMENT_EVENT_LATENCY,
+    event_id_var,
+    order_id_var,
+)
 
 from payment_service.application.dto.order_submitted import OrderSubmittedMessage
 from payment_service.application.handlers.process_order_submitted import ProcessOrderSubmitted
@@ -87,7 +93,15 @@ def consume_event(
         )
     except (KeyError, TypeError, ValueError) as error:
         raise HTTPException(status_code=400, detail="OrderSubmitted data is invalid") from error
-    payment = handler.handle(message)
+    started = time.perf_counter()
+    event_token = event_id_var.set(str(message.event_id))
+    order_token = order_id_var.set(str(message.aggregate_id))
+    try:
+        payment = handler.handle(message)
+    finally:
+        PAYMENT_EVENT_LATENCY.observe(time.perf_counter() - started)
+        event_id_var.reset(event_token)
+        order_id_var.reset(order_token)
     return {
         "payment_id": str(payment.payment_id),
         "order_id": str(payment.order_id),

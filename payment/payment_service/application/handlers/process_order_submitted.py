@@ -2,6 +2,8 @@
 
 from collections.abc import Callable
 
+from quickship_security.observability import PAYMENT_REJECTIONS, observe_provider
+
 from payment_service.application.dto.order_submitted import OrderSubmittedMessage
 from payment_service.application.dto.payment_read_dto import PaymentReadDTO
 from payment_service.application.exceptions import ConcurrentPaymentWriteError
@@ -49,10 +51,13 @@ class ProcessOrderSubmitted:
                     amount=message.amount,
                 )
 
-        provider_result = self._provider.authorize(
-            payment.amount,
-            payment.provider_idempotency_key,
-        )
+        with observe_provider("authorize"):
+            provider_result = self._provider.authorize(
+                payment.amount,
+                payment.provider_idempotency_key,
+            )
+        if not provider_result.approved:
+            PAYMENT_REJECTIONS.inc()
 
         try:
             with self._unit_of_work_factory() as unit_of_work:

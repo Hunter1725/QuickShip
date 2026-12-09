@@ -107,7 +107,5 @@ def _extract_scopes(claims: Mapping[str, Any]) -> frozenset[str]:
         scopes.update(part for part in delegated if isinstance(part, str))
     realm_access = claims.get("realm_access")
     if isinstance(realm_access, dict) and isinstance(realm_access.get("roles"), list):
-        scopes.update(
-            role for role in realm_access["roles"] if isinstance(role, str)
-        )
+        scopes.update(role for role in realm_access["roles"] if isinstance(role, str))
     return frozenset(scopes)
