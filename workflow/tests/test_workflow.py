@@ -331,7 +331,15 @@ def test_safe_redrive_retries_a_repaired_transient_failure(setup) -> None:
                 (utc_now().isoformat(),),
             )
     assert len(store.queue_messages("payment-dlq", pending_only=True)) == 1
-    assert store.redrive("payment-dlq", event["event_id"]) == 1
+    assert (
+        store.redrive(
+            "payment-dlq",
+            event["event_id"],
+            actor_id="test-operator",
+            reason="Retry after correcting provider configuration",
+        )
+        == 1
+    )
     assert engine.process_one("payment-order-submitted")
     assert event["event_id"] in services.payment_seen
     assert store.queue_messages("payment-order-submitted")[-1]["status"] == "done"

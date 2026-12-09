@@ -12,6 +12,12 @@ venv/
 env/
 backend/.env
 frontend/.env
+payment/.env
+workflow/.env
+.env
+**/.env.local
+**/.env.*.local
+!**/.env.example
 frontend/node_modules/
 frontend/dist/
 frontend/playwright-report/

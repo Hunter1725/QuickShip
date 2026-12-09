@@ -73,7 +73,7 @@ Create an order, add the configured development catalog product, set an optional
 
 ~~~sh
 ORDER=$(curl --silent --fail -H 'Content-Type: application/json' -d '{"customer_id":"11111111-1111-4111-8111-111111111111","currency":"USD","shipping_address":{"recipient_name":"Ada Lovelace","line1":"1 Main Street","city":"London","postal_code":"SW1A 1AA","country_code":"GB"}}' http://127.0.0.1:8000/api/v1/orders | python -c 'import json,sys; print(json.load(sys.stdin)["order_id"])')
-curl --fail -H 'Content-Type: application/json' -d '{"product_id":"00000000-0000-0000-0000-000000000001","quantity":2}' "http://127.0.0.1:8000/api/v1/orders/$ORDER/items"
+curl --fail -H 'Content-Type: application/json' -d '{"product_id":"00000000-0000-4000-8000-000000000001","quantity":2}' "http://127.0.0.1:8000/api/v1/orders/$ORDER/items"
 curl --fail -X POST "http://127.0.0.1:8000/api/v1/orders/$ORDER/submit"
 ~~~
 
@@ -83,7 +83,7 @@ PowerShell:
 $body = '{"customer_id":"11111111-1111-4111-8111-111111111111","currency":"USD","shipping_address":{"recipient_name":"Ada Lovelace","line1":"1 Main Street","city":"London","postal_code":"SW1A 1AA","country_code":"GB"}}'
 $order = Invoke-RestMethod -Uri http://127.0.0.1:8000/api/v1/orders -Method Post -ContentType 'application/json' -Body $body
 $orderId = $order.order_id
-Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/orders/$orderId/items" -Method Post -ContentType 'application/json' -Body '{"product_id":"00000000-0000-0000-0000-000000000001","quantity":2}'
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/orders/$orderId/items" -Method Post -ContentType 'application/json' -Body '{"product_id":"00000000-0000-4000-8000-000000000001","quantity":2}'
 Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/v1/orders/$orderId/submit" -Method Post
 ~~~
 
@@ -110,7 +110,7 @@ For a schema-invalid poison event, call `POST /dev/invalid-event`; after its bou
 curl --fail -X POST http://127.0.0.1:8020/dlq/payment-dlq/redrive
 ~~~
 
-Development controls are unauthenticated and should only be exposed on a local machine. Payment and Ordering internal callback routes require the local shared workflow token and should not be published as production endpoints.
+Development controls require an OIDC access token with the `operations:redrive` scope and should only be enabled in a local environment. Payment and Ordering internal callback routes require the local shared workflow token and should not be published as public production endpoints.
 
 ## Validation
 

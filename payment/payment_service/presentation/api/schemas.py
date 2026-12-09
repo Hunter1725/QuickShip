@@ -5,7 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from quickship_security.logging import contains_payment_card_data
 
 from payment_service.application.dto.payment_read_dto import PaymentReadDTO
 
@@ -27,8 +28,6 @@ class PaymentResponse(BaseModel):
     order_number: str
     amount: PaymentAmountResponse
     status: str
-    provider_reference: str | None
-    refund_reference: str | None
     created_at: datetime
     updated_at: datetime
 
@@ -44,8 +43,22 @@ class PaymentResponse(BaseModel):
                 currency=payment.currency,
             ),
             status=payment.status,
-            provider_reference=payment.provider_reference,
-            refund_reference=payment.refund_reference,
             created_at=payment.created_at,
             updated_at=payment.updated_at,
         )
+
+
+class RefundRequest(BaseModel):
+    """Refund justification required for a privileged financial operation."""
+
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def reason_must_not_be_blank(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Reason must contain non-whitespace text")
+        if contains_payment_card_data(normalized):
+            raise ValueError("Do not include card numbers or security codes in a reason")
+        return normalized

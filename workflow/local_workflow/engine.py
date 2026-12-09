@@ -142,7 +142,15 @@ class WorkflowEngine:
                         outputs: list[dict[str, Any]] = []
                     elif saga["status"] == "INVENTORY_PENDING":
                         status = "REFUND_PENDING"
-                        outputs = [self._command("RefundPayment", order_id, {}, state, event_id)]
+                        outputs = [
+                            self._command(
+                                "RefundPayment",
+                                order_id,
+                                {"reason": "Payment authorization timed out"},
+                                state,
+                                event_id,
+                            )
+                        ]
                     elif saga["status"] == "SHIPPING_PENDING":
                         status = "RELEASE_PENDING"
                         outputs = [
@@ -204,6 +212,7 @@ class WorkflowEngine:
                 "event_id": event["event_id"],
                 "correlation_id": event["correlation_id"],
                 "traceparent": event["traceparent"],
+                "reason": event["data"].get("reason", "Automated saga compensation"),
             },
             headers=self._internal_headers(),
         ).raise_for_status()
@@ -331,7 +340,15 @@ class WorkflowEngine:
         elif event_type == "PaymentAuthorized":
             if status == "TIMED_OUT":
                 status = "REFUND_PENDING"
-                outputs.append(self._command("RefundPayment", order_id, {}, state, event_id))
+                outputs.append(
+                    self._command(
+                        "RefundPayment",
+                        order_id,
+                        {"reason": "Payment authorization completed after saga timeout"},
+                        state,
+                        event_id,
+                    )
+                )
             elif status == "PAYMENT_PENDING":
                 callback = ("payment-authorized", "")
                 status = "INVENTORY_PENDING"
@@ -358,7 +375,15 @@ class WorkflowEngine:
         elif event_type == "InventoryReservationFailed":
             status = "REFUND_PENDING"
             state["last_error"] = event["data"].get("reason", "Inventory reservation failed")
-            outputs.append(self._command("RefundPayment", order_id, {}, state, event_id))
+            outputs.append(
+                self._command(
+                    "RefundPayment",
+                    order_id,
+                    {"reason": state["last_error"]},
+                    state,
+                    event_id,
+                )
+            )
         elif event_type == "ShipmentCreated":
             callback = ("confirm", "")
             status = "CONFIRMATION_PENDING"
@@ -370,7 +395,15 @@ class WorkflowEngine:
             )
         elif event_type == "InventoryReleased" and status == "RELEASE_PENDING":
             status = "REFUND_PENDING"
-            outputs.append(self._command("RefundPayment", order_id, {}, state, event_id))
+            outputs.append(
+                self._command(
+                    "RefundPayment",
+                    order_id,
+                    {"reason": state.get("last_error", "Shipment creation failed")},
+                    state,
+                    event_id,
+                )
+            )
         elif event_type == "PaymentRefunded":
             if status not in ("CANCELLED", "COMPLETED"):
                 callback = ("cancel", state.get("last_error", "Order workflow compensated"))

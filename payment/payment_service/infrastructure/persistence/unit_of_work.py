@@ -11,10 +11,12 @@ from payment_service.application.exceptions import ConcurrentPaymentWriteError
 from payment_service.application.ports.payment_repository import PaymentRepository
 from payment_service.application.ports.unit_of_work import (
     OutgoingEventRepository,
+    PaymentAuditRepository,
     ProcessedMessageRepository,
 )
 from payment_service.infrastructure.persistence.repositories import (
     SqlAlchemyOutgoingEventRepository,
+    SqlAlchemyPaymentAuditRepository,
     SqlAlchemyPaymentRepository,
     SqlAlchemyProcessedMessageRepository,
 )
@@ -26,6 +28,7 @@ class SqlAlchemyPaymentUnitOfWork:
     payments: PaymentRepository
     processed_messages: ProcessedMessageRepository
     outgoing_events: OutgoingEventRepository
+    audit_records: PaymentAuditRepository
 
     def __init__(self, session_factory: Callable[[], Session]) -> None:
         self._session_factory = session_factory
@@ -38,6 +41,7 @@ class SqlAlchemyPaymentUnitOfWork:
         self.payments = SqlAlchemyPaymentRepository(self._session)
         self.processed_messages = SqlAlchemyProcessedMessageRepository(self._session)
         self.outgoing_events = SqlAlchemyOutgoingEventRepository(self._session)
+        self.audit_records = SqlAlchemyPaymentAuditRepository(self._session)
         return self
 
     def __exit__(

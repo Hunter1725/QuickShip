@@ -14,7 +14,7 @@ ENV_FILE = BASE_DIR / ".env"
 if ENV_FILE.is_file():
     env.read_env(ENV_FILE, overwrite=False)
 
-SECRET_KEY = env("DJANGO_SECRET_KEY", default="local-development-only-change-me")
+SECRET_KEY = env.str("DJANGO_SECRET_KEY", default="")
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 
@@ -43,11 +43,16 @@ MIDDLEWARE = [
 ]
 
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": [],
+    "DEFAULT_AUTHENTICATION_CLASSES": ["shared.web.oidc_authentication.OIDCJWTAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "quickship.ordering.presentation.rest.errors.problem_exception_handler",
 }
+
+OIDC_ISSUER = env.str("OIDC_ISSUER", default="")
+OIDC_AUDIENCE = env.str("OIDC_AUDIENCE", default="quickship-api")
+OIDC_JWKS_URL = env.str("OIDC_JWKS_URL", default="")
+OIDC_ALLOWED_ALGORITHMS = env.list("OIDC_ALLOWED_ALGORITHMS", default=["RS256"])
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "QuickShip Ordering API",
@@ -56,9 +61,18 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
     "SWAGGER_UI_DIST": "SIDECAR",
     "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    "APPEND_COMPONENTS": {
+        "securitySchemes": {
+            "BearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
+        }
+    },
+    "SECURITY": [{"BearerAuth": []}],
 }
 
 QUICKSHIP_DEVELOPMENT_CATALOG: dict[str, dict[str, str]] = {}
+QUICKSHIP_DEVELOPMENT_CATALOG_ENABLED = env.bool(
+    "QUICKSHIP_DEVELOPMENT_CATALOG_ENABLED", default=False
+)
 
 ROOT_URLCONF = "quickship_config.urls"
 
@@ -86,6 +100,20 @@ DATABASES = {
         "DATABASE_URL",
         default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
     ),
+}
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "redact_secrets": {"()": "quickship_security.logging.SecretRedactionFilter"},
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "filters": ["redact_secrets"],
+        },
+    },
+    "root": {"handlers": ["console"], "level": env.str("LOG_LEVEL", default="INFO")},
 }
 
 CACHES = {

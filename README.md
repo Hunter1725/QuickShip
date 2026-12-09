@@ -5,6 +5,7 @@ QuickShip is a phased learning project for a resilient order fulfillment platfor
 ## Prerequisites
 
 - Python 3.12
+- Node.js 22
 - PostgreSQL 16 (for host-based startup and integration tests)
 - Docker Engine with Docker Compose v2 (for the container workflow)
 - `make` (optional; the same commands are provided for PowerShell)
@@ -37,11 +38,13 @@ Install the backend and development tools:
 
 ```sh
 python -m pip install --upgrade pip
+python -m pip install -e "./security[dev]"
 python -m pip install -e "./backend[dev]"
 python -m pip install -e "./payment[dev]"
+python -m pip install -e "./workflow[dev]"
 ```
 
-On Windows, use the same pip commands after activating the virtual environment.
+On Windows, use the same pip commands after activating the virtual environment. The committed `.env.example` files contain placeholders only. The ignored `backend/.env` stores local-only database passwords, the Django signing key, a generated workflow service token, and local Keycloak bootstrap/demo passwords. Never commit `.env` files.
 
 The Ordering development environment uses PostgreSQL on its private Compose network. Payment has a separate PostgreSQL database, published on host port 5433 for local Payment development. Service-specific environment settings are documented in `backend/.env.example` and `payment/.env.example`.
 
@@ -65,7 +68,7 @@ The migrations create the `orders`, `order_items`, and `outbox_messages` tables.
 
 ## Docker startup
 
-Compose starts the React frontend, Ordering and Payment with their separate PostgreSQL 16 databases, the Redis read cache, a publisher for each transactional outbox, and the local workflow adapter. Only each service can reach its own database; the frontend has a separate API-only network. The workflow adapter can call service APIs but cannot reach either database. API, publisher, and workflow containers run as non-root users.
+Compose starts Keycloak, the React frontend, Ordering and Payment with their separate PostgreSQL 16 databases, Redis, outbox publishers, and the local workflow adapter. Keycloak imports a local-only realm that uses Authorization Code with PKCE. Only each service can reach its own database; the workflow adapter can call service APIs but cannot reach either database. API, publisher, and workflow containers run as non-root users. Credentials are supplied at runtime from the ignored environment file and are not copied into images.
 
 ~~~sh
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up --build
@@ -73,13 +76,13 @@ docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.y
 
 The command is the same in Windows PowerShell. Ordering is available on port 8000 and Payment on port 8001. Their PostgreSQL containers pass pg_isready checks before the APIs start. Payment PostgreSQL also publishes port 5433 for host-based service development.
 
-The frontend is available at `http://127.0.0.1:5173`. Nginx forwards its same-origin `/api/v1`, `/payment-api/api/v1`, and `/workflow` requests to the local services. The browser never needs a service credential or internal workflow token.
+The frontend is available at `http://127.0.0.1:5173`; local Keycloak is at `http://127.0.0.1:8081`. Sign in as `quickship-operator`; use the `QUICKSHIP_DEMO_PASSWORD` value in your ignored `backend/.env`. The local account has all four development permissions so the saga controls can be tried. Nginx forwards same-origin API requests, and the browser uses a public OIDC client without a client secret. The browser never receives the internal workflow token.
 
 ~~~sh
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down
 ~~~
 
-The data volumes are quickship-postgres-data, quickship-payment-postgres-data, and quickship-local-workflow-data. They remain after down. To remove local data, add --volumes to the Compose down command.
+The data volumes are quickship-postgres-data, quickship-payment-postgres-data, quickship-local-workflow-data, and quickship-keycloak-data. They remain after down. To remove local data, add --volumes to the Compose down command.
 
 ~~~sh
 docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml down --volumes
@@ -120,6 +123,7 @@ python -m pytest -c backend/pytest-application.ini backend/quickship/ordering/ap
 python -m pytest -c backend/pytest-postgres.ini
 python -m pytest -c workflow/pyproject.toml workflow/tests
 python -m pytest -c payment/pyproject.toml payment/tests
+python -m pytest security/tests
 python -m ruff check backend
 python -m ruff format --check backend
 python -m mypy --config-file backend/pyproject.toml backend/quickship_config backend/quickship backend/shared backend/manage.py
@@ -136,7 +140,7 @@ The Makefile exposes the command set below. On systems with GNU Make, run `make 
 | `install` | `python -m pip install -e "./backend[dev]"` |
 | `install-payment` | `python -m pip install -e "./payment[dev]"` |
 | `install-workflow` | `python -m pip install -e "./workflow[dev]"` |
-| `install-all` | Installs both Python services |
+| `install-all` | Installs the shared security package and all Python services |
 | `run` | `python backend/manage.py runserver` |
 | `run-payment` | Initializes Payment tables and starts Uvicorn on port 8001 |
 | `test` | `python -m pytest backend` |
@@ -160,6 +164,14 @@ The Makefile exposes the command set below. On systems with GNU Make, run `make 
 | `docker-test-payment-postgres` | Runs Payment PostgreSQL integration tests in its container |
 | `docker-test-workflow` | Runs isolated end-to-end workflow tests in a one-off container |
 | `docker-openapi` | Generate the schema from a running backend and copy it to `docs/api/openapi.yaml` |
+
+## Authentication and security
+
+Ordering, Payment, and workflow operations validate signed OIDC access tokens before serving protected routes. The API validates the configured issuer, API audience, expiry and RS256 signature against the provider JWKS, then enforces the route scope. Local Keycloak emits the permissions as realm role claims; enterprise providers can emit OAuth `scope` or `scp` claims. Set `OIDC_ISSUER`, `OIDC_AUDIENCE`, and `OIDC_JWKS_URL` for Cognito or another provider. Cognito access tokens without `aud` use the configured audience matched against `client_id`.
+
+`payments:refund` and `operations:redrive` are privileged scopes. Both operations require a nonblank reason and write the actor subject and reason to a service-owned audit table. Payment API responses omit provider and refund references. QuickShip does not collect or store PAN or CVV. `quickship_security.secrets.SecretsProvider` is the secret-source port; local development uses environment variables. The AWS Secrets Manager/Parameter Store adapter remains for the AWS phase.
+
+See [the STRIDE threat model](docs/security/threat-model.md), [security controls](docs/security/security-controls.md), and [security test guide](docs/security/security-testing.md). Run the automated checks with `make install-security-tools` followed by the `security-*` targets. Equivalent commands and Windows notes are listed in the test guide. These are local checks only; CI/CD is deferred.
 
 To verify the Compose database integration, start the stack:
 
@@ -244,10 +256,20 @@ Phase 1 provides split Django settings (`base`, `local`, and `test`), environmen
 
 Phase 4 adds relational Django persistence for Orders and items, PostgreSQL optimistic locking, a PostgreSQL UnitOfWork, and atomic outbox storage with PostgreSQL-only integration tests. No event publisher, retry worker, or dead-letter queue is included yet.
 
-Phase 5 adds the Ordering REST API, Problem Details errors, correlation IDs, and OpenAPI with Swagger UI. Development anonymous access is guarded by debug settings; production authentication and authorization are deferred.
+Phase 5 adds the Ordering REST API, Problem Details errors, correlation IDs, and OpenAPI with Swagger UI.
 
 Phase 6 adds the Payment domain, application use cases, fake provider, independent PostgreSQL persistence and outgoing-event store, idempotent OrderSubmitted consumer handler, and FastAPI endpoints. The Payment and Ordering databases are isolated by separate Compose networks. No EventBridge, SQS, SNS, frontend, AWS deployment, or CI/CD is included.
 
 Phase 7 adds the replaceable local event bus, durable queues and DLQs, idempotent consumers, bounded retry/redrive, saga persistence and compensation, and local Inventory, Shipping, and Notification simulations.
 
 Phase 8 adds the separate responsive frontend, aligned typed API client, Order list query, Payment-by-Order read query, processing timeline, Payment status and failure explanations, and browser-level local fulfillment flows. AWS deployment, CI/CD, and Kubernetes remain deferred.
+
+Phase 9 records repeatable load-test evidence and adds a Redis read-through cache for Order read models with PostgreSQL fallback.
+
+Phase 10 adds OIDC Authorization Code with PKCE for the browser, signed JWT validation and scopes across APIs, actor-attributed security audits, required refund/redrive reasons, secret/token log redaction, and local security checks. Keycloak is the local identity provider; production issuer settings can target Cognito or an enterprise IdP. AWS deployment, Kubernetes, and CI/CD remain deferred.
+
+## Security documentation
+
+- [STRIDE threat model](docs/security/threat-model.md)
+- [Security controls](docs/security/security-controls.md)
+- [Security testing](docs/security/security-testing.md)

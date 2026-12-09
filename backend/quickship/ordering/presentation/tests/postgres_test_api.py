@@ -1,21 +1,27 @@
 """PostgreSQL API integration tests for the versioned Ordering REST surface."""
 
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
 from django.test import RequestFactory
+from quickship_security.oidc import OIDCPrincipal
 from rest_framework.exceptions import NotAuthenticated, PermissionDenied
 from rest_framework.test import APIClient
 
 from quickship.ordering.infrastructure.adapters.outbox_repository import DjangoOutboxRepository
-from quickship.ordering.infrastructure.django.models import OrderRecord, OutboxMessageRecord
+from quickship.ordering.infrastructure.django.models import (
+    OrderRecord,
+    OutboxMessageRecord,
+    SecurityAuditRecord,
+)
 from quickship.ordering.presentation.rest.errors import problem_exception_handler
+from shared.web.oidc_authentication import OIDCUser
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
-PRODUCT_ID = UUID("00000000-0000-0000-0000-000000000001")
+PRODUCT_ID = UUID("00000000-0000-4000-8000-000000000001")
 ADDRESS = {
     "recipient_name": "Mina Nguyen",
     "line1": "12 Tran Hung Dao",
@@ -34,7 +40,7 @@ CREATE_ORDER_BODY = {
 
 @pytest.fixture(autouse=True)
 def development_api_settings(settings: Any) -> None:
-    settings.DEVELOPMENT_ANONYMOUS_API = True
+    settings.QUICKSHIP_DEVELOPMENT_CATALOG_ENABLED = True
     settings.QUICKSHIP_DEVELOPMENT_CATALOG = {
         str(PRODUCT_ID): {
             "name": "Demo Widget",
@@ -42,10 +48,24 @@ def development_api_settings(settings: Any) -> None:
             "currency": "USD",
         }
     }
-    settings.REST_FRAMEWORK = {
-        **settings.REST_FRAMEWORK,
-        "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
-    }
+
+
+def _authenticated_client() -> APIClient:
+    client = APIClient()
+    client.force_authenticate(
+        user=cast(
+            Any,
+            OIDCUser(
+                OIDCPrincipal(
+                    actor_id="postgres-api-test-operator",
+                    scopes=frozenset(
+                        {"orders:read", "orders:write", "payments:refund", "operations:redrive"}
+                    ),
+                )
+            ),
+        )
+    )
+    return client
 
 
 def _create_order(client: APIClient) -> str:
@@ -65,13 +85,16 @@ def _add_item(client: APIClient, order_id: str) -> dict[str, Any]:
 
 
 def test_create_order_and_get_order_returns_explicit_read_data() -> None:
-    client = APIClient()
+    client = _authenticated_client()
     created = client.post("/api/v1/orders", CREATE_ORDER_BODY, format="json")
 
     assert created.status_code == 201
     order_id = UUID(str(created.data["order_id"]))
     assert created.data["status"] == "DRAFT"
     assert created["Location"].endswith(f"/api/v1/orders/{order_id}")
+    audit = SecurityAuditRecord.objects.get(resource_id=order_id)
+    assert audit.actor_id == "postgres-api-test-operator"
+    assert audit.action == "orders.create"
 
     retrieved = client.get(f"/api/v1/orders/{order_id}")
     assert retrieved.status_code == 200
@@ -81,7 +104,7 @@ def test_create_order_and_get_order_returns_explicit_read_data() -> None:
 
 
 def test_order_collection_lists_recent_orders_with_bounded_limit() -> None:
-    client = APIClient()
+    client = _authenticated_client()
     first_id = _create_order(client)
     second_id = _create_order(client)
 
@@ -97,7 +120,7 @@ def test_order_collection_lists_recent_orders_with_bounded_limit() -> None:
 
 
 def test_add_item_and_delete_item_by_item_uuid() -> None:
-    client = APIClient()
+    client = _authenticated_client()
     order_id = _create_order(client)
 
     added = _add_item(client, order_id)
@@ -113,7 +136,7 @@ def test_add_item_and_delete_item_by_item_uuid() -> None:
 
 
 def test_submit_returns_202_location_and_persists_order_and_outbox() -> None:
-    client = APIClient()
+    client = _authenticated_client()
     order_id = _create_order(client)
     _add_item(client, order_id)
 
@@ -127,7 +150,7 @@ def test_submit_returns_202_location_and_persists_order_and_outbox() -> None:
 
 
 def test_cancel_returns_202_and_persists_cancellation_event() -> None:
-    client = APIClient()
+    client = _authenticated_client()
     order_id = _create_order(client)
 
     response = client.post(
@@ -141,6 +164,30 @@ def test_cancel_returns_202_and_persists_cancellation_event() -> None:
     assert response["Location"].endswith(f"/api/v1/orders/{order_id}")
     message = OutboxMessageRecord.objects.get(aggregate_id=order_id)
     assert message.event_type == "ordering.order_cancelled.v1"
+    audit = SecurityAuditRecord.objects.get(resource_id=order_id, action="orders.cancel")
+    assert audit.actor_id == "postgres-api-test-operator"
+    assert audit.reason == "Customer changed their mind"
+
+
+def test_cancel_reason_rejects_card_data_without_persisting_or_echoing_it() -> None:
+    client = _authenticated_client()
+    order_id = _create_order(client)
+    response = client.post(
+        f"/api/v1/orders/{order_id}/cancel",
+        {"reason": "Card 4111 1111 1111 1111 cvv 123"},
+        format="json",
+    )
+    assert response.status_code == 400
+    assert "4111" not in str(response.data)
+    assert not SecurityAuditRecord.objects.filter(
+        resource_id=order_id, action="orders.cancel"
+    ).exists()
+
+
+def test_order_api_requires_a_bearer_token() -> None:
+    response = APIClient().get("/api/v1/orders")
+    assert response.status_code == 401
+    assert response["WWW-Authenticate"] == "Bearer"
 
 
 @pytest.mark.parametrize(
@@ -172,7 +219,7 @@ def test_create_invalid_payload_returns_problem_details(
     payload: dict[str, Any],
     error_field: str,
 ) -> None:
-    response = APIClient().post("/api/v1/orders", payload, format="json")
+    response = _authenticated_client().post("/api/v1/orders", payload, format="json")
 
     assert response.status_code == 400
     assert response["Content-Type"] == "application/problem+json"
@@ -183,7 +230,7 @@ def test_create_invalid_payload_returns_problem_details(
 
 
 def test_not_found_responses_use_problem_details() -> None:
-    client = APIClient()
+    client = _authenticated_client()
     missing_order_id = uuid4()
 
     missing_order = client.get(f"/api/v1/orders/{missing_order_id}")
@@ -210,7 +257,7 @@ def test_not_found_responses_use_problem_details() -> None:
 
 
 def test_invalid_item_payload_and_state_conflict_are_mapped() -> None:
-    client = APIClient()
+    client = _authenticated_client()
     order_id = _create_order(client)
     bad_quantity = client.post(
         f"/api/v1/orders/{order_id}/items",
@@ -236,7 +283,7 @@ def test_invalid_item_payload_and_state_conflict_are_mapped() -> None:
 
 
 def test_correlation_id_is_propagated_or_generated() -> None:
-    client = APIClient()
+    client = _authenticated_client()
     propagated = client.post(
         "/api/v1/orders",
         CREATE_ORDER_BODY,
@@ -267,7 +314,7 @@ def test_authentication_and_authorization_errors_map_to_401_and_403() -> None:
 
 
 def test_openapi_schema_and_swagger_ui_are_available() -> None:
-    client = APIClient()
+    client = _authenticated_client()
 
     schema = client.get("/api/v1/schema")
     swagger = client.get("/api/v1/docs")
@@ -282,7 +329,7 @@ def test_openapi_schema_and_swagger_ui_are_available() -> None:
 def test_outbox_failure_rolls_back_submit_and_hides_internal_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = APIClient()
+    client = _authenticated_client()
     order_id = _create_order(client)
     _add_item(client, order_id)
 

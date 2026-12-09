@@ -107,6 +107,14 @@ class LocalStore:
                     value TEXT NOT NULL,
                     PRIMARY KEY(control_name, order_id)
                 );
+                CREATE TABLE IF NOT EXISTS security_audit_records (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    actor_id TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    resource_id TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL
+                );
                 """
             )
             for queue_name, dlq_name in QUEUES.items():
@@ -271,10 +279,19 @@ class LocalStore:
             db.commit()
             return False
 
-    def redrive(self, dlq_name: str, event_id: str | None = None) -> int:
+    def redrive(
+        self,
+        dlq_name: str,
+        event_id: str | None = None,
+        *,
+        actor_id: str,
+        reason: str,
+    ) -> int:
         source = DLQ_SOURCES.get(dlq_name)
         if source is None:
             raise ValueError(f"Unknown dead-letter queue {dlq_name}")
+        if not actor_id.strip() or not reason.strip():
+            raise ValueError("Redrive actor and reason are required")
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             query = (
@@ -296,6 +313,12 @@ class LocalStore:
                     "next_attempt_at=?, locked_until=NULL WHERE queue_name=? AND event_id=?",
                     (utc_now().isoformat(), source, row["event_id"]),
                 )
+            db.execute(
+                "INSERT INTO security_audit_records "
+                "(actor_id, action, resource_id, reason, occurred_at) "
+                "VALUES (?, 'operations.dlq_redrive', ?, ?, ?)",
+                (actor_id, dlq_name, reason.strip(), utc_now().isoformat()),
+            )
             db.commit()
             return len(rows)
 

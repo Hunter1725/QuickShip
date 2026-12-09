@@ -20,6 +20,8 @@ COPY backend/pytest-postgres.ini ./pytest-postgres.ini
 COPY backend/quickship_config ./quickship_config
 COPY backend/quickship ./quickship
 COPY backend/shared ./shared
+COPY security/quickship_security ./quickship_security
+COPY security/tests ./security_tests
 
 RUN python -m pip install --upgrade pip \
     && python -m pip install ".[dev]"

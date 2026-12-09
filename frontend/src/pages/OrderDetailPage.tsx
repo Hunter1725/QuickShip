@@ -26,7 +26,7 @@ import { StatusChip } from "../components/StatusChip";
 import { orderingApi } from "../api/client";
 import { useOrder, useOrderSaga, usePaymentByOrder } from "../api/queries";
 
-const defaultProductId = "00000000-0000-0000-0000-000000000001";
+const defaultProductId = "00000000-0000-4000-8000-000000000001";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function formatMoney(amount: string, currency: string): string {

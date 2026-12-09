@@ -8,7 +8,8 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
+from quickship_security.logging import contains_payment_card_data
 
 from payment_service.application.dto.order_submitted import OrderSubmittedMessage
 from payment_service.application.handlers.process_order_submitted import ProcessOrderSubmitted
@@ -29,9 +30,9 @@ router = APIRouter(prefix="/internal", tags=["local-workflow"])
 
 
 def require_workflow_token(request: Request) -> None:
-    expected = os.environ.get("WORKFLOW_INTERNAL_TOKEN", "quickship-workflow-local")
+    expected = os.environ.get("WORKFLOW_INTERNAL_TOKEN", "")
     supplied = request.headers.get("X-QuickShip-Workflow-Token", "")
-    if not hmac.compare_digest(expected, supplied):
+    if not expected or not hmac.compare_digest(expected, supplied):
         raise HTTPException(status_code=403, detail="Workflow callback is unauthorized")
 
 
@@ -42,7 +43,18 @@ class ScenarioRequest(BaseModel):
 class RefundCommand(BaseModel):
     event_id: UUID
     correlation_id: UUID
+    reason: str = Field(min_length=1, max_length=500)
     traceparent: str | None = None
+
+    @field_validator("reason")
+    @classmethod
+    def reason_must_not_contain_payment_card_data(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Reason must contain non-whitespace text")
+        if contains_payment_card_data(normalized):
+            raise ValueError("Do not include card numbers or security codes in a reason")
+        return normalized
 
 
 @router.post("/events")
@@ -93,6 +105,8 @@ def refund_order(
     require_workflow_token(request)
     payment = handler.handle_order(
         order_id,
+        actor_id="system:local-workflow",
+        reason=command.reason,
         correlation_id=command.correlation_id,
         causation_id=command.event_id,
         traceparent=command.traceparent,

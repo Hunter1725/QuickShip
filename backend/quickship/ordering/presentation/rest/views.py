@@ -5,6 +5,7 @@ from uuid import UUID
 from django.urls import reverse
 from drf_spectacular.utils import extend_schema
 from rest_framework.exceptions import NotFound
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -29,7 +30,11 @@ from quickship.ordering.infrastructure.adapters.order_read_cache import DjangoOr
 from quickship.ordering.infrastructure.adapters.order_read_repository import (
     DjangoOrderReadRepository,
 )
+from quickship.ordering.infrastructure.adapters.security_audit_recorder import (
+    DjangoSecurityAuditRecorder,
+)
 from quickship.ordering.infrastructure.adapters.unit_of_work import PostgresUnitOfWork
+from shared.web.oidc_authentication import HasRequiredScope
 
 from .catalog import DevelopmentCatalogReader
 from .serializers import (
@@ -53,10 +58,10 @@ _ERROR_RESPONSES = {
 }
 
 
-def _read_order(order_id: UUID) -> OrderReadDTO:
+def _read_order(order_id: UUID, *, use_cache: bool = True) -> OrderReadDTO:
     return GetOrderHandler(
         DjangoOrderReadRepository(),
-        DjangoOrderReadCache(),
+        DjangoOrderReadCache() if use_cache else None,
     ).handle(GetOrderQuery(order_id))
 
 
@@ -65,8 +70,39 @@ def _order_location(request: Request, order_id: UUID) -> str:
     return request.build_absolute_uri(path)
 
 
-class OrderCollectionView(APIView):
+def _record_actor_audit(
+    request: Request,
+    *,
+    action: str,
+    order_id: UUID,
+    reason: str = "",
+) -> None:
+    actor_id = getattr(request.user, "actor_id", "")
+    if not actor_id:
+        raise RuntimeError("Authenticated actor is missing from the request")
+    DjangoSecurityAuditRecorder().record(
+        actor_id=actor_id,
+        action=action,
+        resource_id=order_id,
+        correlation_id=str(getattr(request, "correlation_id", "")),
+        reason=reason,
+    )
+
+
+class ScopedAPIView(APIView):
+    """Require a signed principal and the method-specific OAuth scope."""
+
+    permission_classes = [IsAuthenticated, HasRequiredScope]
+
+    def get_required_scope(self, request: Request) -> str:
+        return getattr(self, "required_scope", "")
+
+
+class OrderCollectionView(ScopedAPIView):
     """Create a draft order from customer and address snapshots."""
+
+    def get_required_scope(self, request: Request) -> str:
+        return "orders:read" if request.method == "GET" else "orders:write"
 
     @extend_schema(
         parameters=[OrderListQuerySerializer],
@@ -100,6 +136,7 @@ class OrderCollectionView(APIView):
                 currency=data["currency"],
             )
         )
+        _record_actor_audit(request, action="orders.create", order_id=order_id)
         location = _order_location(request, order_id)
         return Response(
             {"order_id": order_id, "status": "DRAFT"},
@@ -108,8 +145,10 @@ class OrderCollectionView(APIView):
         )
 
 
-class OrderItemsView(APIView):
+class OrderItemsView(ScopedAPIView):
     """Add a product from the configured Catalog snapshot reader."""
+
+    required_scope = "orders:write"
 
     @extend_schema(
         request=AddOrderItemRequestSerializer,
@@ -130,11 +169,17 @@ class OrderItemsView(APIView):
                 quantity=data["quantity"],
             )
         )
-        return Response(OrderResponseSerializer(_read_order(order_id)).data, status=200)
+        _record_actor_audit(request, action="orders.add_item", order_id=order_id)
+        return Response(
+            OrderResponseSerializer(_read_order(order_id, use_cache=False)).data,
+            status=200,
+        )
 
 
-class OrderItemDetailView(APIView):
+class OrderItemDetailView(ScopedAPIView):
     """Remove an order line selected by its stable item UUID."""
+
+    required_scope = "orders:write"
 
     @extend_schema(
         responses={200: OrderResponseSerializer, **_ERROR_RESPONSES},
@@ -148,11 +193,17 @@ class OrderItemDetailView(APIView):
         RemoveOrderItemHandler(PostgresUnitOfWork()).handle(
             RemoveOrderItemCommand(order_id=order_id, product_id=item.product_id)
         )
-        return Response(OrderResponseSerializer(_read_order(order_id)).data, status=200)
+        _record_actor_audit(request, action="orders.remove_item", order_id=order_id)
+        return Response(
+            OrderResponseSerializer(_read_order(order_id, use_cache=False)).data,
+            status=200,
+        )
 
 
-class SubmitOrderView(APIView):
+class SubmitOrderView(ScopedAPIView):
     """Submit an order and return 202 with the resource Location."""
+
+    required_scope = "orders:write"
 
     @extend_schema(
         request=None,
@@ -161,15 +212,18 @@ class SubmitOrderView(APIView):
     )
     def post(self, request: Request, order_id: UUID) -> Response:
         SubmitOrderHandler(PostgresUnitOfWork()).handle(SubmitOrderCommand(order_id))
+        _record_actor_audit(request, action="orders.submit", order_id=order_id)
         return Response(
-            OrderResponseSerializer(_read_order(order_id)).data,
+            OrderResponseSerializer(_read_order(order_id, use_cache=False)).data,
             status=202,
             headers={"Location": _order_location(request, order_id)},
         )
 
 
-class CancelOrderView(APIView):
+class CancelOrderView(ScopedAPIView):
     """Cancel an order with a domain-validated reason."""
+
+    required_scope = "orders:write"
 
     @extend_schema(
         request=CancelOrderRequestSerializer,
@@ -182,15 +236,23 @@ class CancelOrderView(APIView):
         CancelOrderHandler(PostgresUnitOfWork()).handle(
             CancelOrderCommand(order_id, serializer.validated_data["reason"])
         )
+        _record_actor_audit(
+            request,
+            action="orders.cancel",
+            order_id=order_id,
+            reason=serializer.validated_data["reason"],
+        )
         return Response(
-            OrderResponseSerializer(_read_order(order_id)).data,
+            OrderResponseSerializer(_read_order(order_id, use_cache=False)).data,
             status=202,
             headers={"Location": _order_location(request, order_id)},
         )
 
 
-class OrderDetailView(APIView):
+class OrderDetailView(ScopedAPIView):
     """Return an explicit read DTO without exposing persistence records."""
+
+    required_scope = "orders:read"
 
     @extend_schema(
         responses={200: OrderResponseSerializer, **_ERROR_RESPONSES},

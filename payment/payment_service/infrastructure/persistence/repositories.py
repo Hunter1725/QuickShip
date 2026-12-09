@@ -3,6 +3,7 @@
 from datetime import UTC
 from uuid import UUID, uuid4
 
+from quickship_security.logging import redact_sensitive_text
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17,7 +18,7 @@ from payment_service.domain.value_objects.payment_amount import PaymentAmount
 from payment_service.domain.value_objects.provider_idempotency_key import ProviderIdempotencyKey
 from payment_service.domain.value_objects.provider_reference import ProviderReference
 
-from .models import OutgoingEventRecord, PaymentRecord, ProcessedMessageRecord
+from .models import OutgoingEventRecord, PaymentAuditRecord, PaymentRecord, ProcessedMessageRecord
 
 
 class SqlAlchemyPaymentRepository:
@@ -182,7 +183,7 @@ class SqlAlchemyOutgoingEventRepository:
                 "amount": f"{event.amount.amount:f}",
                 "currency": event.amount.currency,
                 "provider_reference": event.provider_reference.value,
-                "reason": event.reason,
+                "reason": redact_sensitive_text(event.reason),
             }
         if isinstance(event, PaymentRefunded):
             return "payment.refunded.v1", {
@@ -194,3 +195,21 @@ class SqlAlchemyOutgoingEventRepository:
                 "refund_reference": event.refund_reference.value,
             }
         raise TypeError(f"Unsupported Payment event: {type(event).__name__}")
+
+
+class SqlAlchemyPaymentAuditRepository:
+    """Write audit facts without retaining tokens or payment card data."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def record_refund(self, payment_id: UUID, actor_id: str, reason: str) -> None:
+        self._session.add(
+            PaymentAuditRecord(
+                id=uuid4(),
+                payment_id=payment_id,
+                actor_id=actor_id,
+                action="payment.refund",
+                reason=reason,
+            )
+        )

@@ -13,10 +13,22 @@ export default defineConfig({
     trace: "retain-on-failure",
     ...devices["Desktop Chrome"],
   },
-  webServer: {
-    command: "npm run dev -- --host 127.0.0.1 --port 4173 --strictPort",
-    url: baseURL,
-    reuseExistingServer: !process.env.CI,
-    timeout: 30_000,
-  },
+  webServer: [
+    ...(process.env.KEYCLOAK_PROXY_TARGET
+      ? [
+          {
+            command: "node e2e/keycloak-proxy.mjs",
+            url: "http://127.0.0.1:8081/realms/quickship/.well-known/openid-configuration",
+            reuseExistingServer: false,
+            timeout: 120_000,
+          },
+        ]
+      : []),
+    {
+      command: "npm run dev -- --host 127.0.0.1 --port 4173 --strictPort",
+      url: baseURL,
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000,
+    },
+  ],
 });

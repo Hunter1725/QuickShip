@@ -9,7 +9,7 @@ ALLOWED_HOSTS = ["testserver", "localhost"]
 DATABASES = {
     "default": env.db(
         "DATABASE_URL",
-        default="postgresql://quickship:quickship-local@127.0.0.1:5432/quickship",
+        default="postgresql://quickship@127.0.0.1:5432/quickship",
     ),
 }
 CACHES = {
@@ -27,4 +27,4 @@ REST_FRAMEWORK = {
     **REST_FRAMEWORK,  # noqa: F405
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.AllowAny"],
 }
-DEVELOPMENT_ANONYMOUS_API = True
+QUICKSHIP_DEVELOPMENT_CATALOG_ENABLED = True

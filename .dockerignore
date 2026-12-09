@@ -12,5 +12,9 @@ venv
 **/test-results
 **/*.egg-info
 **/.env
+**/.env.local
+**/.env.*.local
+.env
+.env.local
 **/*.py[cod]
 backend/db.sqlite3

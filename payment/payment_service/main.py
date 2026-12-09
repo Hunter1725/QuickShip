@@ -1,6 +1,7 @@
 """FastAPI application entry point for the Payment service."""
 
 from fastapi import FastAPI, HTTPException
+from quickship_security.logging import install_secret_redaction
 from sqlalchemy import text
 
 from payment_service.infrastructure.persistence.session import get_engine
@@ -22,6 +23,7 @@ def create_app() -> FastAPI:
     app.include_router(router, prefix="/api/v1")
     app.include_router(internal_router)
     install_error_handling(app)
+    install_secret_redaction()
 
     @app.get("/health/live", include_in_schema=False)
     def live() -> dict[str, str]:

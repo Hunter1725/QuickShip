@@ -5,6 +5,8 @@ from __future__ import annotations
 from uuid import UUID
 
 import pytest
+from sqlalchemy import func, select, text
+
 from payment_service.application.handlers.process_order_submitted import ProcessOrderSubmitted
 from payment_service.domain.events import PaymentDomainEvent
 from payment_service.infrastructure.persistence.models import (
@@ -19,8 +21,6 @@ from payment_service.infrastructure.persistence.unit_of_work import (
     unit_of_work_factory,
 )
 from payment_service.infrastructure.providers.fake_provider import FakePaymentProvider
-from sqlalchemy import func, select, text
-
 from tests.helpers import order_submitted
 
 

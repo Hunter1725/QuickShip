@@ -9,6 +9,7 @@ RUN groupadd --system --gid 10004 workflow \
 COPY workflow/pyproject.toml ./pyproject.toml
 COPY workflow/local_workflow ./local_workflow
 COPY workflow/schemas ./schemas
+COPY security/quickship_security ./quickship_security
 RUN python -m pip install --upgrade pip && python -m pip install .
 USER 10004:10004
 EXPOSE 8020

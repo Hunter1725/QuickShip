@@ -3,6 +3,8 @@
 from collections.abc import Callable
 from uuid import UUID
 
+from quickship_security.logging import contains_payment_card_data
+
 from payment_service.application.dto.payment_read_dto import PaymentReadDTO
 from payment_service.application.exceptions import PaymentNotFoundError
 from payment_service.application.ports.payment_provider import PaymentProvider
@@ -28,10 +30,16 @@ class RefundPayment:
         self,
         payment_id: UUID,
         *,
+        actor_id: str,
+        reason: str,
         correlation_id: UUID | None = None,
         causation_id: UUID | None = None,
         traceparent: str | None = None,
     ) -> PaymentReadDTO:
+        if not actor_id.strip() or not reason.strip():
+            raise ValueError("Refund actor and reason are required")
+        if contains_payment_card_data(reason):
+            raise ValueError("Do not include card numbers or security codes in a refund reason")
         with self._unit_of_work_factory() as unit_of_work:
             payment = unit_of_work.payments.get_by_id(payment_id)
             if payment is None:
@@ -67,6 +75,7 @@ class RefundPayment:
                 causation_id=causation_id,
                 traceparent=traceparent,
             )
+            unit_of_work.audit_records.record_refund(payment_id, actor_id, reason.strip())
             unit_of_work.commit()
             return to_read_dto(current)
 
@@ -74,11 +83,17 @@ class RefundPayment:
         self,
         order_id: UUID,
         *,
+        actor_id: str,
+        reason: str,
         correlation_id: UUID | None = None,
         causation_id: UUID | None = None,
         traceparent: str | None = None,
     ) -> PaymentReadDTO:
         """Refund the payment belonging to an Order; repeats remain idempotent."""
+        if not actor_id.strip() or not reason.strip():
+            raise ValueError("Refund actor and reason are required")
+        if contains_payment_card_data(reason):
+            raise ValueError("Do not include card numbers or security codes in a refund reason")
         with self._unit_of_work_factory() as unit_of_work:
             payment = unit_of_work.payments.get_by_order_id(order_id)
             if payment is None:
@@ -86,6 +101,8 @@ class RefundPayment:
             payment_id = payment.id
         return self.handle(
             payment_id,
+            actor_id=actor_id,
+            reason=reason,
             correlation_id=correlation_id or order_id,
             causation_id=causation_id,
             traceparent=traceparent,

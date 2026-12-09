@@ -4,6 +4,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+
 from payment_service.application.exceptions import PaymentNotFoundError
 from payment_service.application.handlers.get_payment import GetPayment
 from payment_service.application.handlers.process_order_submitted import ProcessOrderSubmitted
@@ -17,7 +18,6 @@ from payment_service.infrastructure.providers.fake_provider import (
     PaymentProviderTimeoutError,
     ProviderScenario,
 )
-
 from tests.fakes import MemoryStore, MemoryUnitOfWorkFactory
 from tests.helpers import order_submitted
 
@@ -134,12 +134,19 @@ def test_successful_refund_and_duplicate_refund_have_one_side_effect() -> None:
     payment = _process(store, provider).handle(submitted)
     refund_handler = RefundPayment(MemoryUnitOfWorkFactory(store), provider)
 
-    first = refund_handler.handle(payment.payment_id)
-    second = refund_handler.handle(payment.payment_id)
+    first = refund_handler.handle(
+        payment.payment_id, actor_id="test-operator", reason="Customer requested refund"
+    )
+    second = refund_handler.handle(
+        payment.payment_id, actor_id="test-operator", reason="Duplicate request"
+    )
 
     assert first.status == PaymentStatus.REFUNDED
     assert first.refund_reference == second.refund_reference
     assert provider.refund_attempts == 1
+    assert store.audit_records == [
+        (payment.payment_id, "test-operator", "Customer requested refund")
+    ]
     assert [event.__class__.__name__ for event in store.events] == [
         "PaymentAuthorized",
         "PaymentRefunded",
@@ -154,7 +161,26 @@ def test_invalid_refund_state_is_rejected() -> None:
     payment = _process(store, provider).handle(message)
 
     with pytest.raises(InvalidPaymentStateError):
-        RefundPayment(MemoryUnitOfWorkFactory(store), provider).handle(payment.payment_id)
+        RefundPayment(MemoryUnitOfWorkFactory(store), provider).handle(
+            payment.payment_id, actor_id="test-operator", reason="Customer request"
+        )
+
+
+def test_refund_reason_rejects_card_data_before_provider_call() -> None:
+    store = MemoryStore()
+    provider = FakePaymentProvider()
+    submitted = order_submitted()
+    payment = _process(store, provider).handle(submitted)
+
+    with pytest.raises(ValueError, match="Do not include card numbers"):
+        RefundPayment(MemoryUnitOfWorkFactory(store), provider).handle(
+            payment.payment_id,
+            actor_id="test-operator",
+            reason="Customer card 4111 1111 1111 1111 cvv 123",
+        )
+
+    assert provider.refund_attempts == 0
+    assert store.audit_records == []
 
 
 def test_get_payment_returns_dto_and_not_found_is_explicit() -> None:

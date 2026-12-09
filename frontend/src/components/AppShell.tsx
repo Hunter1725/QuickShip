@@ -1,8 +1,10 @@
 import { AppBar, Box, Button, Container, Toolbar, Typography } from "@mui/material";
 import { Link, Outlet, useLocation } from "react-router";
+import { useAuth } from "../auth/AuthProvider";
 
 export function AppShell() {
   const location = useLocation();
+  const auth = useAuth();
 
   return (
     <Box className="app-frame">
@@ -35,6 +37,9 @@ export function AppShell() {
               className="create-nav-button"
             >
               Create order
+            </Button>
+            <Button color="inherit" onClick={() => void auth.signOut()} aria-label="Sign out">
+              Sign out
             </Button>
           </Box>
         </Toolbar>

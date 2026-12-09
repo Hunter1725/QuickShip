@@ -1,5 +1,6 @@
 """Transport input validation and explicit Ordering API response serializers."""
 
+from quickship_security.logging import contains_payment_card_data
 from rest_framework import serializers
 
 from quickship.ordering.application.dto.order_read_dto import OrderReadDTO
@@ -28,6 +29,11 @@ class AddOrderItemRequestSerializer(serializers.Serializer):
 
 class CancelOrderRequestSerializer(serializers.Serializer):
     reason = serializers.CharField(trim_whitespace=True, min_length=1, max_length=500)
+
+    def validate_reason(self, value: str) -> str:
+        if contains_payment_card_data(value):
+            raise serializers.ValidationError("Do not include card numbers or security codes.")
+        return value
 
 
 class AddressResponseSerializer(serializers.Serializer):

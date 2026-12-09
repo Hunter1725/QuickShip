@@ -10,7 +10,7 @@ The React and TypeScript application provides local order operations, live order
 
 ## Environment
 
-Copy `.env.example` to `.env` for host-based Vite development. The `VITE_*` values are public URL paths and feature flags; they must never contain credentials, tokens, or other secrets.
+Copy `.env.example` to `.env` for host-based Vite development. The `VITE_*` values are public API/issuer URLs and client ID; they must never contain credentials, tokens, or other secrets. The browser uses OIDC Authorization Code with PKCE S256 and session storage managed by `oidc-client-ts`.
 
 Linux/macOS:
 
@@ -33,7 +33,7 @@ Vite proxies the relative paths to the local Ordering, Payment, and workflow ser
 Start the backend services from the repository root:
 
 ```sh
-docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up -d ordering payment local-workflow
+docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up -d keycloak ordering payment local-workflow
 ```
 
 Then start Vite from `frontend/`:
@@ -42,7 +42,7 @@ Then start Vite from `frontend/`:
 npm run dev
 ```
 
-Open `http://localhost:5173`. The app proxies `/api/v1` to Ordering, `/payment-api/api/v1` to Payment, and `/workflow` to the local workflow service, so browser requests remain same-origin.
+Open `http://localhost:5173` and sign in through Keycloak at `http://localhost:8081`. Use the local `quickship-operator` account; its password is the `QUICKSHIP_DEMO_PASSWORD` value in `backend/.env`. The app proxies APIs same-origin and adds the current access token. No client secret is used in the browser.
 
 ## Docker startup
 
@@ -102,6 +102,6 @@ docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.y
 
 - The Order list is a bounded recent list, not a customer-scoped or cursor-paginated production search.
 - Cancellation is offered on drafts. Processing cancellation is not exposed because the local workflow does not yet define user-initiated compensation semantics for every in-flight step.
-- The UI has no authentication; Ordering's anonymous mode is development-only.
-- The local scenario controls call unauthenticated development endpoints and must not be exposed outside a trusted local environment.
+- The browser uses the configured OIDC provider with Authorization Code and PKCE. The Compose Keycloak realm supplies a local operator; production can point the same settings at Cognito or an enterprise issuer.
+- Scenario controls require the `operations:redrive` scope and are intended for local development only.
 - Payment and workflow requests are same-origin proxied by Vite/Nginx. For a different deployment topology, configure proxy routes and public `VITE_*_API_BASE_URL` values together.

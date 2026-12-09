@@ -25,6 +25,7 @@ class MemoryStore:
         self.order_index: dict[UUID, UUID] = {}
         self.processed: set[tuple[str, UUID]] = set()
         self.events: list[PaymentDomainEvent] = []
+        self.audit_records: list[tuple[UUID, str, str]] = []
         self.fail_outbox = False
 
 
@@ -43,6 +44,7 @@ class MemoryUnitOfWork:
                 dict[UUID, UUID],
                 set[tuple[str, UUID]],
                 list[PaymentDomainEvent],
+                list[tuple[UUID, str, str]],
             ]
             | None
         ) = None
@@ -55,12 +57,14 @@ class MemoryUnitOfWork:
                 self._store.order_index,
                 self._store.processed,
                 self._store.events,
+                self._store.audit_records,
             )
         )
         self._committed = False
         self.payments = MemoryPaymentRepository(self._store)
         self.processed_messages = MemoryProcessedMessageRepository(self._store)
         self.outgoing_events = MemoryOutgoingEventRepository(self._store)
+        self.audit_records = MemoryPaymentAuditRepository(self._store)
         return self
 
     def __exit__(
@@ -76,6 +80,7 @@ class MemoryUnitOfWork:
                     self._store.order_index,
                     self._store.processed,
                     self._store.events,
+                    self._store.audit_records,
                 ) = deepcopy(self._snapshot)
 
     def commit(self) -> None:
@@ -129,6 +134,14 @@ class MemoryOutgoingEventRepository:
         if self._store.fail_outbox:
             raise RuntimeError("Injected outgoing event persistence failure")
         self._store.events.extend(events)
+
+
+class MemoryPaymentAuditRepository:
+    def __init__(self, store: MemoryStore) -> None:
+        self._store = store
+
+    def record_refund(self, payment_id: UUID, actor_id: str, reason: str) -> None:
+        self._store.audit_records.append((payment_id, actor_id, reason))
 
 
 class MemoryUnitOfWorkFactory:

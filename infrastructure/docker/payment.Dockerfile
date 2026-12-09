@@ -17,6 +17,7 @@ COPY payment/pytest-postgres.ini ./pytest-postgres.ini
 COPY payment/README.md ./README.md
 COPY payment/payment_service ./payment_service
 COPY payment/tests ./tests
+COPY security/quickship_security ./quickship_security
 
 RUN python -m pip install --upgrade pip \
     && python -m pip install ".[dev]"

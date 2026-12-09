@@ -1,6 +1,25 @@
 name: quickship
 
 services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm", "--http-port=8080", "--hostname-strict=false"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?Set KEYCLOAK_ADMIN_USERNAME in backend/.env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in backend/.env}
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: http://localhost:8081
+      KC_HEALTH_ENABLED: "true"
+      QUICKSHIP_DEMO_PASSWORD: ${QUICKSHIP_DEMO_PASSWORD:?Set QUICKSHIP_DEMO_PASSWORD in backend/.env}
+    volumes:
+      - ../keycloak/quickship-realm.json:/opt/keycloak/data/import/quickship-realm.json:ro
+      - keycloak-data:/opt/keycloak/data
+    ports:
+      - "8081:8080"
+    networks:
+      - local-messaging-network
+      - frontend-network
+
   redis:
     image: redis:7.4-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
@@ -20,7 +39,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-quickship}
       POSTGRES_USER: ${POSTGRES_USER:-quickship}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quickship-local}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -39,11 +58,15 @@ services:
     env_file:
       - ../../backend/.env
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-quickship}:${POSTGRES_PASSWORD:-quickship-local}@ordering-db:5432/${POSTGRES_DB:-quickship}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-quickship}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}@ordering-db:5432/${POSTGRES_DB:-quickship}
       CACHE_URL: redis://redis:6379/1
       ORDER_READ_CACHE_TTL_SECONDS: ${ORDER_READ_CACHE_TTL_SECONDS:-60}
       DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend},ordering"
-      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:-quickship-workflow-local}
+      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:?Set WORKFLOW_INTERNAL_TOKEN in backend/.env}
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8081/realms/quickship}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-quickship-api}
+      OIDC_JWKS_URL: http://keycloak:8080/realms/quickship/protocol/openid-connect/certs
+      OIDC_ALLOWED_ALGORITHMS: ${OIDC_ALLOWED_ALGORITHMS:-RS256}
     depends_on:
       ordering-db:
         condition: service_healthy
@@ -62,9 +85,9 @@ services:
     env_file:
       - ../../backend/.env
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-quickship}:${POSTGRES_PASSWORD:-quickship-local}@ordering-db:5432/${POSTGRES_DB:-quickship}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-quickship}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in backend/.env}@ordering-db:5432/${POSTGRES_DB:-quickship}
       LOCAL_EVENT_BUS_URL: http://local-workflow:8020/events
-      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:-quickship-workflow-local}
+      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:?Set WORKFLOW_INTERNAL_TOKEN in backend/.env}
       OUTBOX_POLL_SECONDS: ${OUTBOX_POLL_SECONDS:-0.5}
     depends_on:
       ordering-db:
@@ -79,7 +102,7 @@ services:
     environment:
       POSTGRES_DB: quickship_payment
       POSTGRES_USER: quickship_payment
-      POSTGRES_PASSWORD: quickship-payment-local
+      POSTGRES_PASSWORD: ${PAYMENT_POSTGRES_PASSWORD:?Set PAYMENT_POSTGRES_PASSWORD in backend/.env}
     volumes:
       - payment-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -98,9 +121,13 @@ services:
       context: ../..
       dockerfile: infrastructure/docker/payment.Dockerfile
     environment:
-      PAYMENT_DATABASE_URL: postgresql+psycopg://quickship_payment:quickship-payment-local@payment-db:5432/quickship_payment
+      PAYMENT_DATABASE_URL: postgresql+psycopg://quickship_payment:${PAYMENT_POSTGRES_PASSWORD:?Set PAYMENT_POSTGRES_PASSWORD in backend/.env}@payment-db:5432/quickship_payment
       PAYMENT_PROVIDER_SCENARIO: ${PAYMENT_PROVIDER_SCENARIO:-approve}
-      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:-quickship-workflow-local}
+      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:?Set WORKFLOW_INTERNAL_TOKEN in backend/.env}
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8081/realms/quickship}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-quickship-api}
+      OIDC_JWKS_URL: http://keycloak:8080/realms/quickship/protocol/openid-connect/certs
+      OIDC_ALLOWED_ALGORITHMS: ${OIDC_ALLOWED_ALGORITHMS:-RS256}
     depends_on:
       payment-db:
         condition: service_healthy
@@ -128,9 +155,9 @@ services:
       context: ../..
       dockerfile: infrastructure/docker/payment.Dockerfile
     environment:
-      PAYMENT_DATABASE_URL: postgresql+psycopg://quickship_payment:quickship-payment-local@payment-db:5432/quickship_payment
+      PAYMENT_DATABASE_URL: postgresql+psycopg://quickship_payment:${PAYMENT_POSTGRES_PASSWORD:?Set PAYMENT_POSTGRES_PASSWORD in backend/.env}@payment-db:5432/quickship_payment
       LOCAL_EVENT_BUS_URL: http://local-workflow:8020/events
-      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:-quickship-workflow-local}
+      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:?Set WORKFLOW_INTERNAL_TOKEN in backend/.env}
       OUTBOX_POLL_SECONDS: ${OUTBOX_POLL_SECONDS:-0.5}
     depends_on:
       payment-db:
@@ -150,7 +177,11 @@ services:
       SAGA_TIMEOUT_SECONDS: ${SAGA_TIMEOUT_SECONDS:-300}
       PAYMENT_SERVICE_URL: http://payment:8001
       ORDERING_SERVICE_URL: http://ordering:8000
-      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:-quickship-workflow-local}
+      WORKFLOW_INTERNAL_TOKEN: ${WORKFLOW_INTERNAL_TOKEN:?Set WORKFLOW_INTERNAL_TOKEN in backend/.env}
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8081/realms/quickship}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-quickship-api}
+      OIDC_JWKS_URL: http://keycloak:8080/realms/quickship/protocol/openid-connect/certs
+      OIDC_ALLOWED_ALGORITHMS: ${OIDC_ALLOWED_ALGORITHMS:-RS256}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
       - local-workflow-data:/data
@@ -185,6 +216,9 @@ services:
         VITE_PAYMENT_API_BASE_URL: ${VITE_PAYMENT_API_BASE_URL:-/payment-api/api/v1}
         VITE_WORKFLOW_API_BASE_URL: ${VITE_WORKFLOW_API_BASE_URL:-/workflow}
         VITE_SHOW_DEV_CONTROLS: ${VITE_SHOW_DEV_CONTROLS:-true}
+        VITE_OIDC_AUTHORITY: ${VITE_OIDC_AUTHORITY:-http://localhost:8081/realms/quickship}
+        VITE_OIDC_CLIENT_ID: ${VITE_OIDC_CLIENT_ID:-quickship-ui}
+        VITE_OIDC_SCOPE: ${VITE_OIDC_SCOPE:-openid}
     depends_on:
       ordering:
         condition: service_started
@@ -192,6 +226,8 @@ services:
         condition: service_healthy
       local-workflow:
         condition: service_healthy
+      keycloak:
+        condition: service_started
     ports:
       - "5173:8080"
     networks:
@@ -207,6 +243,11 @@ services:
       VITE_PAYMENT_API_BASE_URL: /payment-api/api/v1
       VITE_WORKFLOW_API_BASE_URL: /workflow
       VITE_SHOW_DEV_CONTROLS: "true"
+      VITE_OIDC_AUTHORITY: http://localhost:8081/realms/quickship
+      VITE_OIDC_CLIENT_ID: quickship-ui
+      VITE_OIDC_SCOPE: openid
+      QUICKSHIP_DEMO_PASSWORD: ${QUICKSHIP_DEMO_PASSWORD:?Set QUICKSHIP_DEMO_PASSWORD in backend/.env}
+      KEYCLOAK_PROXY_TARGET: keycloak:8080
       ORDERING_PROXY_TARGET: http://ordering:8000
       PAYMENT_PROXY_TARGET: http://payment:8001
       WORKFLOW_PROXY_TARGET: http://local-workflow:8020
@@ -218,6 +259,8 @@ services:
         condition: service_healthy
       local-workflow:
         condition: service_healthy
+      keycloak:
+        condition: service_started
     networks:
       - frontend-network
 
@@ -228,6 +271,8 @@ volumes:
     name: quickship-payment-postgres-data
   local-workflow-data:
     name: quickship-local-workflow-data
+  keycloak-data:
+    name: quickship-keycloak-data
 
 networks:
   ordering-network:

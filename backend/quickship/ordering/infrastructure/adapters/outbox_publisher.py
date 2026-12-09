@@ -18,6 +18,7 @@ import django
 django.setup()
 
 from django.db import transaction  # noqa: E402
+from quickship_security.logging import install_secret_redaction  # noqa: E402
 
 from quickship.ordering.infrastructure.adapters.outbox_repository import (  # noqa: E402
     DjangoOutboxRepository,
@@ -53,11 +54,17 @@ def envelope_for(record: OutboxMessageRecord) -> dict[str, object]:
 
 
 def publish(envelope: dict[str, object]) -> None:
+    internal_token = os.environ.get("WORKFLOW_INTERNAL_TOKEN", "")
+    if not internal_token:
+        raise RuntimeError("WORKFLOW_INTERNAL_TOKEN is required for event publication")
     body = json.dumps(envelope).encode("utf-8")
     request = Request(
         os.environ.get("LOCAL_EVENT_BUS_URL", "http://local-workflow:8020/events"),
         data=body,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "X-QuickShip-Workflow-Token": internal_token,
+        },
         method="POST",
     )
     with urlopen(request, timeout=5) as response:
@@ -92,6 +99,7 @@ def run_once() -> int:
 
 def main() -> None:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
+    install_secret_redaction()
     while True:
         try:
             count = run_once()

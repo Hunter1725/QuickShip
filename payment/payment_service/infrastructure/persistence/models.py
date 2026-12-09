@@ -50,6 +50,21 @@ class PaymentRecord(PaymentBase):
     )
 
 
+class PaymentAuditRecord(PaymentBase):
+    """Append-only audit entry for an authenticated refund or compensation."""
+
+    __tablename__ = "payment_audit_records"
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    payment_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False, index=True)
+    actor_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class ProcessedMessageRecord(PaymentBase):
     """Idempotency keys recorded after a consumer transaction succeeds."""
 

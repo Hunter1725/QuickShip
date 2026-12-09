@@ -86,3 +86,22 @@ class OutboxMessageRecord(models.Model):
             ),
             models.Index(fields=["occurred_at"], name="ordering_outbox_occurred_idx"),
         ]
+
+
+class SecurityAuditRecord(models.Model):
+    """Actor-attributed record of an authenticated Order write operation."""
+
+    id = models.UUIDField(primary_key=True, editable=False)
+    actor_id = models.CharField(max_length=255)
+    action = models.CharField(max_length=64)
+    resource_id = models.UUIDField()
+    reason = models.TextField(blank=True)
+    correlation_id = models.CharField(max_length=128)
+    occurred_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        app_label = "ordering_persistence"
+        db_table = "security_audit_records"
+        indexes = [
+            models.Index(fields=["resource_id", "occurred_at"], name="ordering_audit_resource_idx")
+        ]

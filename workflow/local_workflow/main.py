@@ -10,12 +10,17 @@ from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, field_validator
+from quickship_security.logging import contains_payment_card_data, install_secret_redaction
+from quickship_security.oidc import OIDCPrincipal
 
 from .engine import WORK_QUEUES, WorkflowEngine
 from .envelope import InvalidEnvelope, validate_envelope
 from .resources import DLQ_SOURCES, RESOURCE_DESCRIPTION
+from .security import require_scope
 from .store import LocalStore
 
 
@@ -26,6 +31,32 @@ class ControlRequest(BaseModel):
 class DuplicateRequest(BaseModel):
     queue: str
     event_id: str
+
+
+class RedriveRequest(BaseModel):
+    """Reason required before a privileged message redrive is executed."""
+
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def reason_must_not_be_blank(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Reason must contain non-whitespace text")
+        if contains_payment_card_data(normalized):
+            raise ValueError("Do not include card numbers or security codes in a reason")
+        return normalized
+
+
+def require_internal_token(request: Request) -> None:
+    """Authorize only internal outbox publishers using a runtime-supplied credential."""
+    import hmac
+
+    expected = os.environ.get("WORKFLOW_INTERNAL_TOKEN", "")
+    supplied = request.headers.get("X-QuickShip-Workflow-Token", "")
+    if not expected or not hmac.compare_digest(expected, supplied):
+        raise HTTPException(status_code=403, detail="Workflow publisher is unauthorized")
 
 
 def create_app(
@@ -78,6 +109,13 @@ def create_app(
     app.state.local_store = store
     app.state.workflow_engine = workflow
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request: Request, _error: RequestValidationError) -> JSONResponse:
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "The request is invalid or contains unsupported sensitive data."},
+        )
+
     @app.get("/health/live")
     def live() -> dict[str, str]:
         return {"status": "ok"}
@@ -89,11 +127,14 @@ def create_app(
         return {"status": "ready"}
 
     @app.get("/resources")
-    def resources() -> dict[str, Any]:
+    def resources(
+        _principal: OIDCPrincipal = Depends(require_scope("orders:read")),
+    ) -> dict[str, Any]:
         return {"description": RESOURCE_DESCRIPTION, "resources": store.resources()}
 
     @app.post("/events", status_code=202)
-    def publish_event(envelope: dict[str, Any]) -> dict[str, Any]:
+    def publish_event(request: Request, envelope: dict[str, Any]) -> dict[str, Any]:
+        require_internal_token(request)
         try:
             validate_envelope(envelope)
             inserted = store.publish(envelope)
@@ -102,32 +143,54 @@ def create_app(
         return {"accepted": inserted, "duplicate": not inserted, "event_id": envelope["event_id"]}
 
     @app.get("/queues/{queue_name}")
-    def get_queue(queue_name: str) -> dict[str, Any]:
+    def get_queue(
+        queue_name: str,
+        _principal: OIDCPrincipal = Depends(require_scope("orders:read")),
+    ) -> dict[str, Any]:
         if queue_name not in (*WORK_QUEUES, *DLQ_SOURCES):
             raise HTTPException(status_code=404, detail="Queue not found")
         return {"queue": queue_name, "messages": store.queue_messages(queue_name)}
 
     @app.get("/sagas/{order_id}")
-    def get_saga(order_id: UUID) -> dict[str, Any]:
+    def get_saga(
+        order_id: UUID,
+        _principal: OIDCPrincipal = Depends(require_scope("orders:read")),
+    ) -> dict[str, Any]:
         saga = store.get_saga(str(order_id))
         if saga is None:
             raise HTTPException(status_code=404, detail="Saga not found")
         return saga
 
     @app.post("/dlq/{dlq_name}/redrive")
-    def redrive(dlq_name: str, event_id: str | None = None) -> dict[str, Any]:
+    def redrive(
+        dlq_name: str,
+        command: RedriveRequest,
+        event_id: str | None = None,
+        principal: OIDCPrincipal = Depends(require_scope("operations:redrive")),
+    ) -> dict[str, Any]:
         try:
-            count = store.redrive(dlq_name, event_id)
+            count = store.redrive(
+                dlq_name,
+                event_id,
+                actor_id=principal.actor_id,
+                reason=command.reason,
+            )
         except ValueError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
         return {"redriven": count, "dlq": dlq_name}
 
     @app.post("/dev/tick")
-    def tick() -> dict[str, int]:
+    def tick(
+        _principal: OIDCPrincipal = Depends(require_scope("operations:redrive")),
+    ) -> dict[str, int]:
         return {"processed": workflow.tick(), "expired_sagas": workflow.expire_sagas()}
 
     @app.post("/dev/payment/{order_id}")
-    def payment_control(order_id: UUID, request: ControlRequest) -> dict[str, str]:
+    def payment_control(
+        order_id: UUID,
+        request: ControlRequest,
+        _principal: OIDCPrincipal = Depends(require_scope("operations:redrive")),
+    ) -> dict[str, str]:
         if request.scenario not in {
             "approve",
             "reject",
@@ -140,7 +203,11 @@ def create_app(
         return {"order_id": str(order_id), "payment_scenario": request.scenario}
 
     @app.post("/dev/inventory/{order_id}")
-    def inventory_control(order_id: UUID, request: ControlRequest) -> dict[str, str]:
+    def inventory_control(
+        order_id: UUID,
+        request: ControlRequest,
+        _principal: OIDCPrincipal = Depends(require_scope("operations:redrive")),
+    ) -> dict[str, str]:
         if request.scenario not in {"fail", "fail_once", "approve"}:
             raise HTTPException(
                 status_code=400, detail="Inventory scenario must be fail, fail_once, or approve"
@@ -149,7 +216,11 @@ def create_app(
         return {"order_id": str(order_id), "inventory_scenario": request.scenario}
 
     @app.post("/dev/shipping/{order_id}")
-    def shipping_control(order_id: UUID, request: ControlRequest) -> dict[str, str]:
+    def shipping_control(
+        order_id: UUID,
+        request: ControlRequest,
+        _principal: OIDCPrincipal = Depends(require_scope("operations:redrive")),
+    ) -> dict[str, str]:
         if request.scenario not in {"fail", "fail_once", "approve"}:
             raise HTTPException(
                 status_code=400, detail="Shipping scenario must be fail, fail_once, or approve"
@@ -158,7 +229,9 @@ def create_app(
         return {"order_id": str(order_id), "shipping_scenario": request.scenario}
 
     @app.post("/dev/invalid-event", status_code=202)
-    def invalid_event() -> dict[str, str]:
+    def invalid_event(
+        _principal: OIDCPrincipal = Depends(require_scope("operations:redrive")),
+    ) -> dict[str, str]:
         envelope = {
             "specversion": "1.0",
             "schema_version": 1,
@@ -178,14 +251,20 @@ def create_app(
         return {"event_id": str(envelope["event_id"]), "queue": "payment-order-submitted"}
 
     @app.post("/dev/duplicate-event")
-    def duplicate_event(request: DuplicateRequest) -> dict[str, Any]:
+    def duplicate_event(
+        request: DuplicateRequest,
+        _principal: OIDCPrincipal = Depends(require_scope("operations:redrive")),
+    ) -> dict[str, Any]:
         if request.queue not in WORK_QUEUES:
             raise HTTPException(status_code=404, detail="Queue not found")
         duplicated = store.duplicate(request.queue, request.event_id)
         return {"duplicated": duplicated, "queue": request.queue, "event_id": request.event_id}
 
     @app.post("/dev/sagas/{order_id}/expire")
-    def expire_saga(order_id: UUID) -> dict[str, Any]:
+    def expire_saga(
+        order_id: UUID,
+        _principal: OIDCPrincipal = Depends(require_scope("operations:redrive")),
+    ) -> dict[str, Any]:
         with store.connect() as db:
             cursor = db.execute(
                 "UPDATE sagas SET deadline_at=? WHERE order_id=?",
@@ -196,10 +275,13 @@ def create_app(
         return {"expired": workflow.expire_sagas()}
 
     @app.get("/health/details", include_in_schema=False)
-    def health_details() -> dict[str, Any]:
+    def health_details(
+        _principal: OIDCPrincipal = Depends(require_scope("orders:read")),
+    ) -> dict[str, Any]:
         return {"worker_enabled": run_worker, "queues": list(WORK_QUEUES)}
 
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
+    install_secret_redaction()
     return app
 
 

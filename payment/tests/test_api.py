@@ -1,6 +1,8 @@
 """Payment REST API tests using in-memory application ports."""
 
 from fastapi.testclient import TestClient
+from quickship_security.oidc import OIDCPrincipal
+
 from payment_service.application.handlers.get_payment import GetPayment
 from payment_service.application.handlers.process_order_submitted import ProcessOrderSubmitted
 from payment_service.application.handlers.refund_payment import RefundPayment
@@ -10,12 +12,16 @@ from payment_service.infrastructure.providers.fake_provider import (
 )
 from payment_service.main import create_app
 from payment_service.presentation.api.dependencies import get_get_payment, get_refund_payment
-
+from payment_service.presentation.api.security import get_current_principal
 from tests.fakes import MemoryStore, MemoryUnitOfWorkFactory
 from tests.helpers import order_submitted
 
 
-def _client() -> tuple[TestClient, MemoryStore, FakePaymentProvider]:
+def _client(
+    scopes: frozenset[str] | None = frozenset(
+        {"orders:read", "orders:write", "payments:refund", "operations:redrive"}
+    ),
+) -> tuple[TestClient, MemoryStore, FakePaymentProvider]:
     store = MemoryStore()
     provider = FakePaymentProvider()
     unit_of_work_factory = MemoryUnitOfWorkFactory(store)
@@ -25,6 +31,10 @@ def _client() -> tuple[TestClient, MemoryStore, FakePaymentProvider]:
         unit_of_work_factory,
         provider,
     )
+    if scopes is not None:
+        app.dependency_overrides[get_current_principal] = lambda: OIDCPrincipal(
+            actor_id="test-operator", scopes=scopes
+        )
     return TestClient(app), store, provider
 
 
@@ -41,6 +51,8 @@ def test_get_payment_endpoint_returns_decimal_as_string_and_propagates_correlati
 
     assert response.status_code == 200
     assert response.json()["amount"] == {"amount": "29.95", "currency": "USD"}
+    assert "provider_reference" not in response.json()
+    assert "refund_reference" not in response.json()
     assert response.headers["X-Correlation-ID"] == "payment-test-42"
 
 
@@ -63,14 +75,17 @@ def test_refund_endpoint_is_idempotent() -> None:
         order_submitted()
     )
 
-    first = client.post(f"/api/v1/payments/{payment.payment_id}/refund")
-    second = client.post(f"/api/v1/payments/{payment.payment_id}/refund")
+    payload = {"reason": "Customer requested a refund"}
+    first = client.post(f"/api/v1/payments/{payment.payment_id}/refund", json=payload)
+    second = client.post(f"/api/v1/payments/{payment.payment_id}/refund", json=payload)
 
     assert first.status_code == 200
     assert second.status_code == 200
     assert first.json()["status"] == "REFUNDED"
-    assert second.json()["refund_reference"] == first.json()["refund_reference"]
     assert provider.refund_attempts == 1
+    assert store.audit_records == [
+        (payment.payment_id, "test-operator", "Customer requested a refund")
+    ]
 
 
 def test_payment_api_problem_details_cover_not_found_and_invalid_uuid() -> None:
@@ -92,11 +107,55 @@ def test_refund_state_conflict_uses_problem_details() -> None:
     provider.set_authorization_scenarios(message.aggregate_id, ProviderScenario.REJECT)
     payment = ProcessOrderSubmitted(MemoryUnitOfWorkFactory(store), provider).handle(message)
 
-    response = client.post(f"/api/v1/payments/{payment.payment_id}/refund")
+    response = client.post(
+        f"/api/v1/payments/{payment.payment_id}/refund",
+        json={"reason": "Customer requested a refund"},
+    )
 
     assert response.status_code == 409
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["correlation_id"]
+
+
+def test_missing_token_is_401_and_missing_refund_scope_is_403() -> None:
+    unauthenticated, _, _ = _client(scopes=None)
+    missing = unauthenticated.get("/api/v1/payments/by-order/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    assert missing.status_code == 401
+
+    read_only, store, provider = _client(frozenset({"orders:read"}))
+    payment = ProcessOrderSubmitted(MemoryUnitOfWorkFactory(store), provider).handle(
+        order_submitted()
+    )
+    denied = read_only.post(
+        f"/api/v1/payments/{payment.payment_id}/refund",
+        json={"reason": "Customer request"},
+    )
+    assert denied.status_code == 403
+    assert store.audit_records == []
+
+
+def test_refund_requires_nonblank_reason() -> None:
+    client, store, provider = _client()
+    payment = ProcessOrderSubmitted(MemoryUnitOfWorkFactory(store), provider).handle(
+        order_submitted()
+    )
+    response = client.post(f"/api/v1/payments/{payment.payment_id}/refund", json={"reason": "  "})
+    assert response.status_code == 400
+    assert provider.refund_attempts == 0
+
+
+def test_refund_reason_rejects_card_data_instead_of_persisting_it() -> None:
+    client, store, provider = _client()
+    payment = ProcessOrderSubmitted(MemoryUnitOfWorkFactory(store), provider).handle(
+        order_submitted()
+    )
+    response = client.post(
+        f"/api/v1/payments/{payment.payment_id}/refund",
+        json={"reason": "Customer card 4111 1111 1111 1111 cvv 123"},
+    )
+    assert response.status_code == 400
+    assert provider.refund_attempts == 0
+    assert store.audit_records == []
 
 
 def test_payment_api_openapi_and_swagger_are_versioned() -> None:

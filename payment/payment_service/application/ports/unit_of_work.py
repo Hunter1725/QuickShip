@@ -30,12 +30,19 @@ class OutgoingEventRepository(Protocol):
     ) -> None: ...
 
 
+class PaymentAuditRepository(Protocol):
+    """Append security audit records in the same Payment transaction."""
+
+    def record_refund(self, payment_id: UUID, actor_id: str, reason: str) -> None: ...
+
+
 class PaymentUnitOfWork(Protocol):
     """Atomic boundary for Payment, deduplication, and outgoing events."""
 
     payments: PaymentRepository
     processed_messages: ProcessedMessageRepository
     outgoing_events: OutgoingEventRepository
+    audit_records: PaymentAuditRepository
 
     def __enter__(self) -> Self: ...
 

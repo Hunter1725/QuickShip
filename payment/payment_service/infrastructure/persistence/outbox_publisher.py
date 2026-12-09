@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from quickship_security.logging import install_secret_redaction
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -47,10 +48,18 @@ def envelope_for(record: OutgoingEventRecord) -> dict[str, object]:
 
 
 def _send(envelope: dict[str, object]) -> None:
+    import os
+
+    internal_token = os.environ.get("WORKFLOW_INTERNAL_TOKEN", "")
+    if not internal_token:
+        raise RuntimeError("WORKFLOW_INTERNAL_TOKEN is required for event publication")
     request = Request(
         os.environ.get("LOCAL_EVENT_BUS_URL", "http://local-workflow:8020/events"),
         data=json.dumps(envelope).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "X-QuickShip-Workflow-Token": internal_token,
+        },
         method="POST",
     )
     with urlopen(request, timeout=5) as response:
@@ -93,6 +102,7 @@ def run_once() -> int:
 
 def main() -> None:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
+    install_secret_redaction()
     initialize_schema()
     while True:
         try:

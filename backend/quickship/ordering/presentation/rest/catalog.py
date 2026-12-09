@@ -36,7 +36,7 @@ class DevelopmentCatalogReader(CatalogReader):
     @classmethod
     def from_settings(cls) -> DevelopmentCatalogReader:
         """Build the adapter from the explicitly configured sample catalog."""
-        if not getattr(settings, "DEVELOPMENT_ANONYMOUS_API", False):
+        if not getattr(settings, "QUICKSHIP_DEVELOPMENT_CATALOG_ENABLED", False):
             raise ImproperlyConfigured(
                 "Configure a CatalogReader before using the API outside development"
             )

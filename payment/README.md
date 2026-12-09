@@ -22,7 +22,7 @@ py -3.12 -m venv .venv-payment
 python -m pip install -e "./payment[dev]"
 ~~~
 
-The example database URL targets the Payment PostgreSQL container published by Compose on port 5433. For host-based development, start the stack with docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up --build -d payment-db. The Payment database credentials and volume are separate from Ordering.
+The example database URL targets the Payment PostgreSQL container published by Compose on port 5433. For host-based development, start the stack with docker compose --env-file backend/.env -f infrastructure/docker/docker-compose.yml up --build -d payment-db keycloak. Payment API endpoints require OIDC bearer tokens with `orders:read`; the refund endpoint also requires `payments:refund` and a nonblank JSON reason. The Payment database credentials and volume are separate from Ordering.
 
 ## Start Payment
 
@@ -47,10 +47,10 @@ Payment listens on http://127.0.0.1:8001. Its API docs are at /api/v1/docs, and 
 
 | Method | Path | Result |
 | --- | --- | --- |
-| GET | /api/v1/payments/{payment_id} | Return the Payment read model. |
-| POST | /api/v1/payments/{payment_id}/refund | Refund an authorized payment; repeat requests return the same result. |
+| GET | /api/v1/payments/{payment_id} | Return the Payment read model; requires `orders:read`. |
+| POST | /api/v1/payments/{payment_id}/refund | Refund an authorized payment; requires `payments:refund` and a nonblank reason. |
 
-Amounts are returned as decimal strings, for example { "amount": "29.95", "currency": "USD" }. API errors use Problem Details and include correlation_id; every response includes X-Correlation-ID.
+Amounts are returned as decimal strings, for example { "amount": "29.95", "currency": "USD" }. Provider and refund references are not exposed by the API. API errors use Problem Details and include correlation_id; every response includes X-Correlation-ID. A successful refund audit record stores the authenticated actor subject and caller reason with the Payment/outgoing-event transaction.
 
 ## OrderSubmitted consumer contract
 

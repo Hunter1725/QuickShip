@@ -20,11 +20,11 @@ The order list accepts an optional `limit` query parameter from 1 to 100 (defaul
 
 ## Development access and Catalog snapshots
 
-Local settings allow anonymous API calls only when `DJANGO_DEBUG=true` and `QUICKSHIP_DEVELOPMENT_ANONYMOUS_API=true`. Enabling that flag while debug is false prevents Django from starting. `base` settings require an authenticated user, and the authentication/authorization contract will be completed in the security phase. Do not expose this development mode in a production environment.
+The versioned API requires an OIDC bearer access token. Reads require `orders:read`; writes require `orders:write`. Local credentials and Keycloak startup are documented in the root README. Tests use an explicitly forced test principal; local application settings have no anonymous bypass.
 
 The Ordering application requires a `CatalogReader` for the add-item use case. Until the Catalog context is implemented, local settings can provide a static development snapshot through `QUICKSHIP_DEVELOPMENT_CATALOG`. The example `.env.example` contains one sample product. The API accepts only product ID and quantity; it does not accept a client-supplied name or price. This lookup is development-only and is not a Catalog service implementation.
 
-If `backend/.env` was created before Phase 5, copy the `QUICKSHIP_DEVELOPMENT_ANONYMOUS_API` and `QUICKSHIP_DEVELOPMENT_CATALOG` entries from `.env.example` into it to enable the documented sample-product workflow.
+If `backend/.env` was created before Phase 10, add the OIDC issuer, audience, JWKS URL, and local Keycloak runtime values from `backend/.env.example`. Keep actual credentials in the ignored environment file.
 
 ## Problem Details errors
 
@@ -33,26 +33,30 @@ Errors use `application/problem+json` with `type`, `title`, `status`, `detail`, 
 | Status | Use |
 | --- | --- |
 | `400` | Invalid request payload or business input. |
-| `401` | Authentication required when an authentication backend is enabled. |
-| `403` | Authenticated caller is not authorized when authorization is enabled. |
+| `401` | Bearer access token is missing, expired, or invalid. |
+| `403` | Authenticated token does not include the required scope. |
 | `404` | Order, product snapshot, item, or API route was not found. |
 | `409` | Current order state prevents the requested operation or optimistic locking detects a concurrent update. |
 | `500` | Unexpected error; internal details are logged and not returned. |
 
 ## Curl examples
 
-Start the local Docker stack first. For Linux/macOS, set a shell variable for the API root:
+Start the local Docker stack and sign in through the frontend first. For direct calls, obtain an access token from the configured identity provider; do not save it in shell history or logs. For Linux/macOS, prompt for the token and set the API root:
 
 ```sh
 API=http://127.0.0.1:8000/api/v1
-curl -i -X POST "$API/orders" -H 'Content-Type: application/json' -H 'X-Correlation-ID: quickship-demo-1' -d '{"customer_id":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee","currency":"USD","shipping_address":{"recipient_name":"Mina Nguyen","line1":"12 Tran Hung Dao","city":"Da Nang","postal_code":"550000","country_code":"VN"}}'
-curl -i "$API/orders?limit=50"
+read -rsp "OIDC access token: " ACCESS_TOKEN; echo
+curl -i "$API/orders?limit=50" -H "Authorization: Bearer $ACCESS_TOKEN"
+curl -i -X POST "$API/orders" -H "Authorization: Bearer $ACCESS_TOKEN" -H 'Content-Type: application/json' -d '{"customer_id":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee","currency":"USD","shipping_address":{"recipient_name":"Mina Nguyen","line1":"12 Tran Hung Dao","city":"Da Nang","postal_code":"550000","country_code":"VN"}}'
 ```
 
 In PowerShell:
 
 ```powershell
 $Api = "http://127.0.0.1:8000/api/v1"
+$SecureToken = Read-Host "OIDC access token" -AsSecureString
+$Token = [System.Net.NetworkCredential]::new("", $SecureToken).Password
+$Headers = @{ Authorization = "Bearer $Token" }
 $OrderBody = @{
     customer_id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
     currency = "USD"
@@ -64,20 +68,22 @@ $OrderBody = @{
         country_code = "VN"
     }
 } | ConvertTo-Json -Depth 5
-Invoke-RestMethod -Method Post -Uri "$Api/orders" -ContentType "application/json" -Body $OrderBody
+Invoke-RestMethod -Method Post -Uri "$Api/orders" -Headers $Headers -ContentType "application/json" -Body $OrderBody
 ```
 
 The response contains `order_id`; use that value as `$OrderId` below (or `ORDER_ID` in a POSIX shell). The example product UUID is configured in `.env.example`.
 
 ```sh
-curl -i -X POST "$API/orders/$ORDER_ID/items" -H 'Content-Type: application/json' -d '{"product_id":"00000000-0000-0000-0000-000000000001","quantity":2}'
-curl -i "$API/orders/$ORDER_ID"
-curl -i -X DELETE "$API/orders/$ORDER_ID/items/$ITEM_ID"
-curl -i -X POST "$API/orders/$ORDER_ID/submit"
-curl -i -X POST "$API/orders/$ORDER_ID/cancel" -H 'Content-Type: application/json' -d '{"reason":"Customer changed their mind"}'
+curl -i -X POST "$API/orders/$ORDER_ID/items" -H "Authorization: Bearer $ACCESS_TOKEN" -H 'Content-Type: application/json' -d '{"product_id":"00000000-0000-4000-8000-000000000001","quantity":2}'
+curl -i "$API/orders/$ORDER_ID" -H "Authorization: Bearer $ACCESS_TOKEN"
+curl -i -X DELETE "$API/orders/$ORDER_ID/items/$ITEM_ID" -H "Authorization: Bearer $ACCESS_TOKEN"
+curl -i -X POST "$API/orders/$ORDER_ID/submit" -H "Authorization: Bearer $ACCESS_TOKEN"
+curl -i -X POST "$API/orders/$ORDER_ID/cancel" -H "Authorization: Bearer $ACCESS_TOKEN" -H 'Content-Type: application/json' -d '{"reason":"Customer changed their mind"}'
 ```
 
-For PowerShell, use the same endpoints with `Invoke-RestMethod`; pass JSON bodies through `ConvertTo-Json` as shown for order creation. Submit and cancel return `202` and a `Location` header for the order resource.
+For PowerShell, use the same endpoints with `Invoke-RestMethod -Headers $Headers`; pass JSON bodies through `ConvertTo-Json` as shown for order creation. Submit and cancel return `202` and a `Location` header for the order resource. Remove the in-memory `$Token` variable when finished.
+
+When finished in a POSIX shell, run `unset ACCESS_TOKEN`.
 
 ## OpenAPI and Swagger UI
 

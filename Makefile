@@ -1,18 +1,55 @@
 PYTHON ?= python
 COMPOSE_FILE := infrastructure/docker/docker-compose.yml
 
-.PHONY: install install-payment install-workflow install-all run run-payment run-workflow test test-domain test-application test-postgres test-payment test-payment-postgres test-workflow lint lint-payment lint-workflow type-check type-check-payment migrate openapi docker-up docker-down docker-test-postgres docker-test-payment docker-test-payment-postgres docker-test-workflow docker-openapi
+.PHONY: install install-payment install-workflow install-security install-security-tools install-all run run-payment run-workflow test test-domain test-application test-postgres test-payment test-payment-postgres test-workflow test-security lint lint-payment lint-workflow type-check type-check-payment migrate openapi docker-up docker-down docker-test-postgres docker-test-payment docker-test-payment-postgres docker-test-workflow docker-openapi security-bandit security-semgrep security-pip-audit security-trivy-fs security-trivy-images security-gitleaks security-zap
 
-install:
+install: install-security
 	$(PYTHON) -m pip install -e "./backend[dev]"
 
-install-payment:
+install-security:
+	$(PYTHON) -m pip install -e "./security[dev]"
+
+install-payment: install-security
 	$(PYTHON) -m pip install -e "./payment[dev]"
 
-install-workflow:
+install-workflow: install-security
 	$(PYTHON) -m pip install -e "./workflow[dev]"
 
 install-all: install install-payment install-workflow
+
+test-security:
+	$(PYTHON) -m pytest security/tests
+
+install-security-tools:
+	$(PYTHON) -m pip install -r security/requirements-tools.txt
+
+security-bandit:
+	bandit -r backend/quickship backend/shared payment/payment_service workflow/local_workflow
+
+security-semgrep:
+	semgrep scan --config auto backend payment workflow frontend
+
+security-pip-audit:
+	pip-audit backend
+	pip-audit payment
+	pip-audit workflow
+	pip-audit security
+
+security-trivy-fs:
+	trivy fs --scanners vuln,misconfig,secret --skip-files '**/.env' --skip-dirs .git,frontend/node_modules,.venv .
+
+security-trivy-images:
+	docker compose --env-file backend/.env -f $(COMPOSE_FILE) build ordering payment local-workflow frontend
+	trivy image quickship-ordering:latest
+	trivy image quickship-payment:latest
+	trivy image quickship-local-workflow:latest
+	trivy image quickship-frontend:latest
+
+security-gitleaks:
+	gitleaks git --redact .
+
+security-zap:
+	docker run --rm -t --add-host=host.docker.internal:host-gateway ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://host.docker.internal:5173
 
 run:
 	$(PYTHON) backend/manage.py runserver

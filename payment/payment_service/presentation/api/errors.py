@@ -22,6 +22,8 @@ from payment_service.infrastructure.providers.fake_provider import (
 logger = logging.getLogger(__name__)
 _CORRELATION_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _TITLES = {
+    401: "Unauthorized",
+    403: "Forbidden",
     400: "Bad Request",
     404: "Not Found",
     409: "Conflict",

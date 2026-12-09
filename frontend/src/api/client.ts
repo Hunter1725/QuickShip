@@ -11,6 +11,11 @@ import type {
 const orderingBase = import.meta.env.VITE_ORDERING_API_BASE_URL || "/api/v1";
 const paymentBase = import.meta.env.VITE_PAYMENT_API_BASE_URL || "/payment-api/api/v1";
 const workflowBase = import.meta.env.VITE_WORKFLOW_API_BASE_URL || "/workflow";
+let accessTokenProvider: () => string | undefined = () => undefined;
+
+export function setAccessTokenProvider(provider: () => string | undefined) {
+  accessTokenProvider = provider;
+}
 
 export class ApiError extends Error {
   readonly correlationId: string | undefined;
@@ -28,6 +33,8 @@ export class ApiError extends Error {
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
+  const accessToken = accessTokenProvider();
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }

@@ -4,6 +4,7 @@ import hmac
 import os
 from uuid import UUID
 
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -20,10 +21,13 @@ from quickship.ordering.infrastructure.adapters.unit_of_work import PostgresUnit
 class WorkflowOrderTransitionView(APIView):
     """Apply a local saga transition through the Order aggregate and UnitOfWork."""
 
+    authentication_classes: list[type] = []
+    permission_classes = [AllowAny]
+
     def post(self, request: Request, order_id: UUID, action: str) -> Response:
-        expected = os.environ.get("WORKFLOW_INTERNAL_TOKEN", "quickship-workflow-local")
+        expected = os.environ.get("WORKFLOW_INTERNAL_TOKEN", "")
         supplied = request.headers.get("X-QuickShip-Workflow-Token", "")
-        if not hmac.compare_digest(expected, supplied):
+        if not expected or not hmac.compare_digest(expected, supplied):
             return Response({"detail": "Workflow callback is unauthorized"}, status=403)
         payload = request.data if isinstance(request.data, dict) else {}
         status = ApplyWorkflowTransitionHandler(PostgresUnitOfWork()).handle(
